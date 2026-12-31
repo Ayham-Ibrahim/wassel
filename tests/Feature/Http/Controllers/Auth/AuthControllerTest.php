@@ -163,6 +163,41 @@ describe('register', function () {
     });
 });
 
+describe('otp code exposure for testing servers', function () {
+    it('hides the code from the response by default', function () {
+        fakeOtpSender();
+
+        $this->postJson('/api/auth/register', [
+            'account_type' => 'customer',
+            'phone' => CUSTOMER_PHONE,
+            'name' => 'أحمد محمد',
+            'accept_terms' => true,
+        ])
+            ->assertCreated()
+            ->assertJsonMissingPath('data.debug_otp_code');
+    });
+
+    it('returns a working code in the response when exposure is enabled', function () {
+        $sender = fakeOtpSender();
+        config(['munaqasa.otp.expose_code' => true]);
+
+        $debugCode = $this->postJson('/api/auth/register', [
+            'account_type' => 'customer',
+            'phone' => CUSTOMER_PHONE,
+            'name' => 'أحمد محمد',
+            'accept_terms' => true,
+        ])->assertCreated()->json('data.debug_otp_code');
+
+        expect($debugCode)->toBe($sender->lastCodeFor(CUSTOMER_PHONE));
+
+        $this->postJson('/api/auth/confirm-registration', [
+            'account_type' => 'customer',
+            'phone' => CUSTOMER_PHONE,
+            'otp_code' => $debugCode,
+        ])->assertOk();
+    });
+});
+
 describe('confirm registration', function () {
     it('verifies the phone and returns a token scoped to the account type', function () {
         $sender = fakeOtpSender();

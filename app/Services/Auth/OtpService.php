@@ -69,6 +69,7 @@ class OtpService
                 'otp_required' => true,
                 'expires_in' => config('munaqasa.otp.ttl_minutes') * 60,
                 'resend_after' => config('munaqasa.otp.resend_cooldown_seconds'),
+                ...(config('munaqasa.otp.expose_code') ? ['debug_otp_code' => $code] : []),
             ],
         ];
     }

@@ -26,6 +26,10 @@ return [
     | "channel" selects how codes are delivered: log (local development only),
     | telegram (codes posted to a team group, for testing), sms or whatsapp.
     |
+    | "expose_code" returns the generated code in the API response as
+    | "debug_otp_code" so mobile developers can test without receiving an SMS.
+    | Testing servers only: it must be false before the public launch.
+    |
     */
 
     'otp' => [
@@ -34,6 +38,7 @@ return [
         'ttl_minutes' => (int) env('OTP_TTL_MINUTES', 4),
         'max_attempts' => (int) env('OTP_MAX_ATTEMPTS', 5),
         'resend_cooldown_seconds' => (int) env('OTP_RESEND_COOLDOWN_SECONDS', 60),
+        'expose_code' => (bool) env('OTP_EXPOSE_CODE', false),
     ],
 
     /*

@@ -73,3 +73,10 @@ it('refuses to log codes in production', function () {
 
     expect((new LogOtpSender)->send('+963912345678', '4321', OtpPurpose::Login))->toBeFalse();
 });
+
+it('logs codes in production when the testing server already exposes them in the response', function () {
+    app()->detectEnvironment(fn () => 'production');
+    config(['munaqasa.otp.expose_code' => true]);
+
+    expect((new LogOtpSender)->send('+963912345678', '4321', OtpPurpose::Login))->toBeTrue();
+});
