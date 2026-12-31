@@ -1,0 +1,3530 @@
+{
+  "info": {
+    "_postman_id": "a6ba4a41-6c33-5521-ab7a-5a66a1c498c9",
+    "name": "Munaqasa — Mobile API (Customer & Merchant)",
+    "description": "# Munaqasa — Mobile API\n\nواجهات API لتطبيقَي **العميل** و**التاجر** في منصة مناقصة (Reverse Bidding).\n\n## البيئة\n- `base_url`: عنوان الـ API ومعه `/api`. محلياً: `http://localhost:8000/api`.\n- كل طلب يجب أن يحمل `Accept: application/json`.\n- النقاط المحمية تحتاج `Authorization: Bearer <token>`.\n\n## تدفق الدخول (OTP)\n1. **Register** أو **Login** يرسل كود OTP من 4 أرقام إلى الهاتف. الكود صالح 4 دقائق، وإعادة الإرسال متاحة بعد 60 ثانية.\n2. **Confirm Registration** أو **Confirm Login** يُرجع `access_token`.\n3. أرسل `fcm_token` و`platform` عند التأكيد لتفعيل الإشعارات على الجهاز.\n\n`account_type` يحدد التطبيق: `customer` أو `merchant`. token العميل لا يعمل على نقاط التاجر والعكس (403). يمكن لنفس الرقم امتلاك حسابين منفصلين.\n\n## شكل الاستجابة الموحد\n```json\n{ \"status\": \"success\", \"message\": \"رسالة للعرض\", \"data\": {} }\n```\n```json\n{ \"status\": \"error\", \"message\": \"رسالة للعرض\", \"errors\": { \"code\": \"machine_readable_code\" } }\n```\n- `message` باللغة العربية وجاهزة للعرض للمستخدم.\n- في أخطاء التحقق (422) يحتوي `errors` على مصفوفة رسائل لكل حقل، و`message` هي أول رسالة.\n- في أخطاء منطق العمل يحتوي `errors.code` على رمز ثابت تبني عليه منطق التطبيق.\n\n## القوائم (Pagination)\n```json\n\"meta\": { \"current_page\": 1, \"per_page\": 15, \"total\": 42, \"last_page\": 3 }\n```\n\n## رموز الأخطاء الثابتة\n| HTTP | `errors.code` | المعنى | ما يفعله التطبيق |\n|---|---|---|---|\n| 401 | `unauthenticated` | token غير صالح | الانتقال إلى شاشة الدخول |\n| 403 | `account_suspended` | الحساب معطل | تسجيل الخروج وعرض الرسالة |\n| 404 | `not_found` | العنصر غير موجود | — |\n| 404 | `account_not_found` | الرقم غير مسجل | التوجيه إلى التسجيل |\n| 409 | `phone_already_registered` | الرقم مسجل | التوجيه إلى الدخول |\n| 409 | `already_verified` | الحساب مفعل | التوجيه إلى الدخول |\n| 422 | `otp_invalid` | كود خاطئ (`remaining_attempts`) | — |\n| 422 | `otp_expired` | كود منتهٍ | طلب كود جديد |\n| 429 | `otp_attempts_exceeded` | تجاوز المحاولات | طلب كود جديد |\n| 429 | `otp_cooldown` | انتظر `retry_after` ثانية | عداد تنازلي |\n| 429 | `too_many_requests` | حد الطلبات (`retry_after`) | إعادة المحاولة لاحقاً |\n| 503 | `otp_delivery_failed` | فشل إرسال الرسالة | إعادة المحاولة |\n\n## قيم Enum\n| الحقل | القيم |\n|---|---|\n| `account_type` | `customer`, `merchant` |\n| `platform` | `android`, `ios` |\n| `purpose` (OTP) | `register`, `login` |\n| `user.status` | `active`, `suspended` |\n| حالة الطلب `status` | `receiving_offers`, `offers_received`, `awaiting_selection`, `expired`, `selected`, `cancellation_pending`, `completed`, `cancelled` |\n| نوع الحقل الديناميكي `type` | `text`, `textarea`, `number`, `select`, `multi_select`, `checkbox`, `date` |\n| `verification_status` | `not_verified`, `pending_review`, `verified`, `rejected`, `additional_info_required` |\n| `sort` (طلبات التاجر) | `newest`, `deadline` |\n\n## ملاحظات عامة\n- **رقم الهاتف:** تُقبل صيغ متعددة (`09…`، `+963…`، `00963…`)، والخادم يحوّلها إلى `+9639XXXXXXXX`.\n- **الملفات:** الطلبات التي تحمل ملفاً ترسل `multipart/form-data`. لطرق PUT/PATCH أرسل `POST` مع الحقل `_method`.\n- **التواريخ:** بصيغة ISO-8601 بتوقيت UTC، مثل `2026-12-28T22:41:56+00:00`.\n- **العملة:** المنصة تعمل بالليرة السورية الجديدة فقط (`GET /settings` ← `currency`).\n- **حدود الطلبات:** 5 طلبات OTP بالدقيقة لكل رقم، و60 طلباً بالدقيقة للكتالوج، و10 طلبات إنشاء بالدقيقة.\n\n## الاستخدام في Postman\n1. عدّل المتغير `base_url` إن لزم.\n2. نفّذ **Register** ثم **Confirm Registration** مع الكود (في البيئة المحلية يُكتب الكود في `storage/logs/laravel.log`).\n3. يُحفظ الـ token تلقائياً في `access_token` و`customer_token` أو `merchant_token`. للتاجر كرّر الخطوات مع `account_type = merchant`.\n\n> قيد التطوير (M2/M3): العروض، والمحفظة والنقاط، وشحن الرصيد، والتوثيق، واختيار العرض، والإشعارات.\n",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Authentication (OTP)",
+      "description": "التسجيل وتسجيل الدخول برقم الهاتف وكود OTP. مشتركة بين التطبيقين، والفرق هو قيمة `account_type`. **لا تحتاج token.**",
+      "item": [
+        {
+          "name": "Register — إنشاء حساب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "إنشاء حساب جديد (عميل أو تاجر) وإرسال كود OTP إلى رقم الهاتف.\n\nالحساب لا يصبح فعالاً ولا يحصل على token إلا بعد **Confirm Registration**. إعادة التسجيل برقم لم يُؤكَّد بعد تحدّث الاسم وترسل كوداً جديداً.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `account_type` | string (enum) | نعم | `customer` | `merchant` |\n| `phone` | string | نعم | رقم موبايل سوري. تُقبل الصيغ `0991234567` و`963991234567` و`00963991234567` و`+963 99 123 4567`، ويُخزّن دائماً بالصيغة `+963991234567` |\n| `name` | string | نعم | من 2 إلى 100 حرف |\n| `accept_terms` | boolean | نعم | يجب أن تكون `true` (الموافقة على الشروط وسياسة الخصوصية) |\n\n### Response `data`\n| الحقل | الوصف |\n|---|---|\n| `otp_required` | دائماً `true` |\n| `expires_in` | صلاحية الكود بالثواني (240) |\n| `resend_after` | الثواني قبل السماح بطلب كود جديد (60) |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 422 | — | خطأ في الحقول، والأخطاء مفصلة لكل حقل داخل `errors` |\n| 409 | `phone_already_registered` | الرقم مسجل ومؤكد بنفس نوع الحساب، فيجب تسجيل الدخول |\n| 403 | `account_suspended` | الحساب معطل من الإدارة |\n| 429 | `otp_cooldown` | طُلب كود قبل انقضاء مدة الانتظار، ويوجد `retry_after` بالثواني |\n| 429 | `too_many_requests` | تجاوز حد الطلبات (5 بالدقيقة لكل رقم) |\n| 503 | `otp_delivery_failed` | فشل إرسال الرسالة |\n\n> يمكن لنفس الرقم امتلاك حساب عميل وحساب تاجر منفصلين.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"name\": \"أحمد محمد\",\n    \"accept_terms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "201 — تم إنشاء الحساب وإرسال الكود",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"name\": \"أحمد محمد\",\n    \"accept_terms\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إنشاء الحساب. تم إرسال كود التحقق\",\n    \"data\": {\n        \"otp_required\": true,\n        \"expires_in\": 240,\n        \"resend_after\": 60\n    }\n}"
+            },
+            {
+              "name": "422 — خطأ في الحقول",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"name\": \"أحمد محمد\",\n    \"accept_terms\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"رقم الهاتف غير صالح، يرجى إدخال رقم موبايل سوري صحيح.\",\n    \"errors\": {\n        \"phone\": [\n            \"رقم الهاتف غير صالح، يرجى إدخال رقم موبايل سوري صحيح.\"\n        ],\n        \"name\": [\n            \"حقل الاسم مطلوب.\"\n        ],\n        \"accept_terms\": [\n            \"يجب الموافقة على شروط الاستخدام وسياسة الخصوصية.\"\n        ]\n    }\n}"
+            },
+            {
+              "name": "409 — الرقم مسجل مسبقاً",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"name\": \"أحمد محمد\",\n    \"accept_terms\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"رقم الهاتف مسجل مسبقاً، يرجى تسجيل الدخول\",\n    \"errors\": {\n        \"code\": \"phone_already_registered\"\n    }\n}"
+            },
+            {
+              "name": "429 — انتظر قبل طلب كود جديد",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"name\": \"أحمد محمد\",\n    \"accept_terms\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"يرجى الانتظار 60 ثانية قبل طلب كود جديد\",\n    \"errors\": {\n        \"code\": \"otp_cooldown\",\n        \"retry_after\": 60\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Confirm Registration — تأكيد التسجيل",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json.status === 'success' && json.data && json.data.access_token) {",
+                  "    pm.collectionVariables.set('access_token', json.data.access_token);",
+                  "    pm.collectionVariables.set(json.data.account_type + '_token', json.data.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/confirm-registration",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "confirm-registration"
+              ]
+            },
+            "description": "تأكيد كود OTP المرسل عند التسجيل. عند النجاح يُفعَّل الحساب ويُرجع **access token**.\n\nاحفظ الـ token وأرسله في كل طلب محمي بالترويسة `Authorization: Bearer <token>`.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `account_type` | string (enum) | نعم | `customer` | `merchant` |\n| `phone` | string | نعم | نفس رقم التسجيل |\n| `otp_code` | string | نعم | 4 أرقام |\n| `fcm_token` | string | لا | Firebase token للجهاز، يُستخدم للإشعارات |\n| `platform` | string (enum) | مع `fcm_token` | `android` | `ios` |\n\n### Response `data`\n`account_type`، و`user`، و`access_token`، و`token_type` = `Bearer`.\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 422 | `otp_invalid` | كود خاطئ، ويوجد `remaining_attempts` |\n| 422 | `otp_expired` | الكود منتهٍ أو غير موجود، فيجب طلب كود جديد |\n| 429 | `otp_attempts_exceeded` | تجاوز 5 محاولات خاطئة، فيجب طلب كود جديد |\n| 409 | `already_verified` | (التسجيل) الحساب مفعل مسبقاً |\n| 404 | `account_not_found` | لا يوجد حساب بهذا الرقم |\n| 403 | `account_suspended` | الحساب معطل |\n\n> سكربت Tests يحفظ الـ token تلقائياً في `access_token` و`customer_token` أو `merchant_token`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"otp_code\": \"{{otp_code}}\",\n    \"fcm_token\": \"fcm-device-token-example\",\n    \"platform\": \"android\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم تفعيل الحساب",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/confirm-registration",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "confirm-registration"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"otp_code\": \"{{otp_code}}\",\n    \"fcm_token\": \"fcm-device-token-example\",\n    \"platform\": \"android\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تفعيل الحساب بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-26T22:43:44+00:00\",\n            \"created_at\": \"2026-12-26T22:43:44+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
+            },
+            {
+              "name": "422 — كود خاطئ",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/confirm-registration",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "confirm-registration"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"otp_code\": \"{{otp_code}}\",\n    \"fcm_token\": \"fcm-device-token-example\",\n    \"platform\": \"android\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"كود التحقق غير صحيح\",\n    \"errors\": {\n        \"code\": \"otp_invalid\",\n        \"remaining_attempts\": 4\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Login — طلب كود الدخول",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "طلب كود OTP لتسجيل الدخول إلى حساب موجود ومؤكد.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `account_type` | string (enum) | نعم | `customer` | `merchant` |\n| `phone` | string | نعم | رقم موبايل سوري. تُقبل الصيغ `0991234567` و`963991234567` و`00963991234567` و`+963 99 123 4567`، ويُخزّن دائماً بالصيغة `+963991234567` |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 404 | `account_not_found` | الرقم غير مسجل بهذا النوع، فيجب التوجيه إلى التسجيل |\n| 403 | `account_suspended` | الحساب معطل |\n| 429 | `otp_cooldown` / `too_many_requests` | انتظار قبل المحاولة |",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم إرسال الكود",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال كود التحقق\",\n    \"data\": {\n        \"otp_required\": true,\n        \"expires_in\": 240,\n        \"resend_after\": 60\n    }\n}"
+            },
+            {
+              "name": "404 — الرقم غير مسجل",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"رقم الهاتف غير مسجل، يرجى إنشاء حساب\",\n    \"errors\": {\n        \"code\": \"account_not_found\"\n    }\n}"
+            },
+            {
+              "name": "429 — محاولات كثيرة",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"محاولات كثيرة، يرجى المحاولة بعد قليل\",\n    \"errors\": {\n        \"code\": \"too_many_requests\",\n        \"retry_after\": 60\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Confirm Login — تأكيد الدخول",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json.status === 'success' && json.data && json.data.access_token) {",
+                  "    pm.collectionVariables.set('access_token', json.data.access_token);",
+                  "    pm.collectionVariables.set(json.data.account_type + '_token', json.data.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/confirm-login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "confirm-login"
+              ]
+            },
+            "description": "تأكيد كود الدخول، ويُرجع **access token** جديداً للجهاز.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `account_type` | string (enum) | نعم | `customer` | `merchant` |\n| `phone` | string | نعم | نفس رقم طلب الدخول |\n| `otp_code` | string | نعم | 4 أرقام |\n| `fcm_token` | string | لا | Firebase token للجهاز، يُستخدم للإشعارات |\n| `platform` | string (enum) | مع `fcm_token` | `android` | `ios` |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 422 | `otp_invalid` | كود خاطئ، ويوجد `remaining_attempts` |\n| 422 | `otp_expired` | الكود منتهٍ أو غير موجود، فيجب طلب كود جديد |\n| 429 | `otp_attempts_exceeded` | تجاوز 5 محاولات خاطئة، فيجب طلب كود جديد |\n| 409 | `already_verified` | (التسجيل) الحساب مفعل مسبقاً |\n| 404 | `account_not_found` | لا يوجد حساب بهذا الرقم |\n| 403 | `account_suspended` | الحساب معطل |",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"otp_code\": \"{{otp_code}}\",\n    \"fcm_token\": \"fcm-device-token-example\",\n    \"platform\": \"ios\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم تسجيل الدخول",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/confirm-login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "confirm-login"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"otp_code\": \"{{otp_code}}\",\n    \"fcm_token\": \"fcm-device-token-example\",\n    \"platform\": \"ios\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تسجيل الدخول بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-26T22:43:44+00:00\",\n            \"created_at\": \"2026-12-26T22:43:44+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Resend OTP — إعادة إرسال الكود",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/resend-otp",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "resend-otp"
+              ]
+            },
+            "description": "إعادة إرسال كود التحقق للتسجيل أو للدخول، ويُلغى الكود السابق تلقائياً.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `account_type` | string (enum) | نعم | `customer` | `merchant` |\n| `phone` | string | نعم | رقم موبايل سوري. تُقبل الصيغ `0991234567` و`963991234567` و`00963991234567` و`+963 99 123 4567`، ويُخزّن دائماً بالصيغة `+963991234567` |\n| `purpose` | string (enum) | نعم | `register` (أثناء التسجيل) | `login` (أثناء الدخول) |\n\n> يجب على التطبيق عرض عداد تنازلي بقيمة `resend_after` وتعطيل زر الإعادة حتى انتهائه.\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 429 | `otp_cooldown` | لم تنقضِ مدة الانتظار، ويوجد `retry_after` |\n| 404 | `account_not_found` | الرقم غير مسجل |\n| 409 | `already_verified` | (purpose = register) الحساب مفعل مسبقاً |",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"purpose\": \"login\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم إرسال كود جديد",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/resend-otp",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "resend-otp"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"purpose\": \"login\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال كود التحقق\",\n    \"data\": {\n        \"otp_required\": true,\n        \"expires_in\": 240,\n        \"resend_after\": 60\n    }\n}"
+            },
+            {
+              "name": "429 — انتظر قبل الإعادة",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/resend-otp",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "resend-otp"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"account_type\": \"customer\",\n    \"phone\": \"{{phone}}\",\n    \"purpose\": \"login\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"يرجى الانتظار 60 ثانية قبل طلب كود جديد\",\n    \"errors\": {\n        \"code\": \"otp_cooldown\",\n        \"retry_after\": 60\n    }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Account",
+      "description": "إدارة الحساب الحالي، مشتركة بين العميل والتاجر. تستخدم `{{access_token}}`.",
+      "item": [
+        {
+          "name": "Get Profile — بيانات الحساب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "profile"
+              ]
+            },
+            "description": "بيانات المستخدم الحالي. هذه النقطة مشتركة بين العميل والتاجر وتستخدم `{{access_token}}`.\n\n### الأخطاء العامة لكل النقاط المحمية\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 401 | `unauthenticated` | token غير موجود أو غير صالح، فيجب الانتقال إلى شاشة الدخول |\n| 403 | `account_suspended` | الحساب معطل، فيجب تسجيل الخروج محلياً وعرض الرسالة |\n| 403 | — | الـ token لا يملك صلاحية هذا التطبيق، مثل token تاجر على نقطة عميل |",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 — بيانات الحساب",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب بيانات الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": null,\n        \"terms_accepted_at\": \"2026-12-26T22:43:44+00:00\",\n        \"created_at\": \"2026-12-26T22:43:44+00:00\"\n    }\n}"
+            },
+            {
+              "name": "401 — غير مسجل دخول",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"يرجى تسجيل الدخول للمتابعة\",\n    \"errors\": {\n        \"code\": \"unauthenticated\"\n    }\n}"
+            },
+            {
+              "name": "403 — الحساب معطل",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"تم تعطيل هذا الحساب، يرجى التواصل مع الإدارة\",\n    \"errors\": {\n        \"code\": \"account_suspended\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Profile — تعديل الحساب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "profile"
+              ]
+            },
+            "description": "تعديل الاسم و/أو الصورة الشخصية.\n\n> **مهم:** لأن الطلب يحمل ملفاً (multipart/form-data)، يُرسل بطريقة `POST` مع الحقل `_method=PATCH`، فـ PHP لا يقرأ ملفات طلبات PATCH/PUT. بدون ملف يمكن إرسال `PATCH` مع JSON مباشرة.\n\n### Body (form-data)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `_method` | string | نعم مع الملفات | `PATCH` |\n| `name` | string | لا | من 2 إلى 100 حرف |\n| `avatar` | file | لا | صورة jpg أو jpeg أو png أو webp، حتى 4MB |\n",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "_method",
+                  "description": "Method spoofing لإرسال ملف",
+                  "type": "text",
+                  "value": "PATCH"
+                },
+                {
+                  "key": "name",
+                  "description": "الاسم الجديد",
+                  "type": "text",
+                  "value": "أحمد محمد العلي"
+                },
+                {
+                  "key": "avatar",
+                  "description": "الصورة الشخصية (اختياري)",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم التعديل",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "_method",
+                      "description": "Method spoofing لإرسال ملف",
+                      "type": "text",
+                      "value": "PATCH"
+                    },
+                    {
+                      "key": "name",
+                      "description": "الاسم الجديد",
+                      "type": "text",
+                      "value": "أحمد محمد العلي"
+                    },
+                    {
+                      "key": "avatar",
+                      "description": "الصورة الشخصية (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تحديث الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد العلي\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": \"http://localhost:8000/storage/avatars/lY2gFTpeFINrckbbAY76EPACtvD62K7cdjU32nlD.jpg\",\n        \"terms_accepted_at\": \"2026-12-26T22:43:44+00:00\",\n        \"created_at\": \"2026-12-26T22:43:44+00:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Logout — تسجيل الخروج",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "إلغاء الـ token الحالي فقط، وحذف FCM token الخاص بهذا الجهاز حتى تتوقف إشعاراته.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `fcm_token` | string | لا | FCM token الخاص بهذا الجهاز لحذفه |\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"fcm_token\": \"fcm-device-token-example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم تسجيل الخروج",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/logout",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"fcm_token\": \"fcm-device-token-example\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تسجيل الخروج بنجاح\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Account — حذف الحساب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/account",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "account"
+              ]
+            },
+            "description": "حذف حساب المستخدم الحالي (Soft delete) وإلغاء كل جلساته.\n\nيمكنه لاحقاً التسجيل من جديد بنفس الرقم. يجب عرض رسالة تأكيد في التطبيق قبل الاستدعاء.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم حذف الحساب",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/auth/account",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "account"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم حذف الحساب بنجاح\",\n    \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Catalog & Settings (Public)",
+      "description": "بيانات مرجعية عامة لا تحتاج تسجيل دخول: التصنيفات، وأنواع الخدمات، والحقول الديناميكية، والمواقع، ومدد العروض، والإعدادات.",
+      "item": [
+        {
+          "name": "Categories Tree — شجرة التصنيفات",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories"
+              ]
+            },
+            "description": "التصنيفات الرئيسية الفعالة، وداخل كل تصنيف `children` (التصنيفات الفرعية).\n\nالطلب يُنشأ دائماً على **تصنيف فرعي**، وبعد اختياره تُجلب أنواع الخدمات والحقول الديناميكية.\n\nيُنصح بالتخزين المؤقت في التطبيق، لأن الإدارة تعدّل التصنيفات دون تحديث التطبيق.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — شجرة التصنيفات",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/categories",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "categories"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب التصنيفات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"parent_id\": null,\n            \"name\": \"صيانة منزلية\",\n            \"description\": null,\n            \"icon_url\": null,\n            \"sort_order\": 0,\n            \"children\": [\n                {\n                    \"id\": 2,\n                    \"parent_id\": 1,\n                    \"name\": \"كهرباء\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 0\n                },\n                {\n                    \"id\": 3,\n                    \"parent_id\": 1,\n                    \"name\": \"سباكة\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 1\n                },\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        },\n        {\n            \"id\": 5,\n            \"parent_id\": null,\n            \"name\": \"نقل وشحن\",\n            \"description\": null,\n            \"icon_url\": null,\n            \"sort_order\": 1,\n            \"children\": [\n                {\n                    \"id\": 6,\n                    \"parent_id\": 5,\n                    \"name\": \"نقل أثاث\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 0\n                }\n            ]\n        },\n        {\n            \"id\": 7,\n            \"parent_id\": null,\n            \"name\": \"إكساء وديكور\",\n            \"description\": null,\n            \"icon_url\": null,\n            \"sort_order\": 2,\n            \"children\": [\n                {\n                    \"id\": 8,\n                    \"parent_id\": 7,\n                    \"name\": \"دهان\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 0\n                },\n                {\n                    \"id\": 9,\n                    \"parent_id\": 7,\n                    \"name\": \"بلاط وسيراميك\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 1\n                }\n            ]\n        },\n        {\n            \"id\": 10,\n            \"parent_id\": null,\n            \"name\": \"تنظيف\",\n            \"description\": null,\n            \"icon_url\": null,\n            \"sort_order\": 3,\n            \"children\": [\n                {\n                    \"id\": 11,\n                    \"parent_id\": 10,\n                    \"name\": \"تنظيف منازل\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 0\n                },\n                {\n                    \"id\": 12,\n                    \"parent_id\": 10,\n                    \"name\": \"تنظيف سجاد وكنب\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 1\n                }\n            ]\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Service Types — أنواع الخدمات",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories/{{sub_category_id}}/service-types",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories",
+                "{{sub_category_id}}",
+                "service-types"
+              ]
+            },
+            "description": "أنواع الخدمات الفعالة التابعة لتصنيف فرعي. اختيار نوع خدمة إلزامي عند إنشاء الطلب (`service_type_id`).\n\n| Path | الوصف |\n|---|---|\n| `sub_category_id` | معرف التصنيف الفرعي |",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — أنواع الخدمات",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/categories/{{sub_category_id}}/service-types",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "categories",
+                    "{{sub_category_id}}",
+                    "service-types"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب أنواع الخدمات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 7,\n            \"category_id\": 4,\n            \"name\": \"تركيب مكيف\",\n            \"description\": null,\n            \"sort_order\": 0\n        },\n        {\n            \"id\": 8,\n            \"category_id\": 4,\n            \"name\": \"صيانة مكيف\",\n            \"description\": null,\n            \"sort_order\": 1\n        },\n        {\n            \"id\": 9,\n            \"category_id\": 4,\n            \"name\": \"شحن غاز مكيف\",\n            \"description\": null,\n            \"sort_order\": 2\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Request Form Fields — الحقول الديناميكية",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories/{{sub_category_id}}/fields?service_type_id={{service_type_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories",
+                "{{sub_category_id}}",
+                "fields"
+              ],
+              "query": [
+                {
+                  "key": "service_type_id",
+                  "value": "{{service_type_id}}",
+                  "description": "نوع الخدمة المختار (اختياري) لإضافة حقوله الخاصة",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "الأسئلة الإضافية التي تُعرض في نموذج إنشاء الطلب، وتشمل حقول التصنيف الفرعي وحقول تصنيفه الرئيسي.\n\nمرّر `service_type_id` لإضافة الحقول الخاصة بنوع الخدمة المختار، وأعد الجلب عند تغيير نوع الخدمة.\n\n### أنواع الحقول (`type`) وصيغة الإجابة\n| type | عنصر الواجهة | صيغة الإجابة | ملاحظات |\n|---|---|---|---|\n| `text` | حقل نص قصير | string | `validation_rules.min/max` لطول النص |\n| `textarea` | حقل نص طويل | string | `validation_rules.min/max` |\n| `number` | حقل رقمي | number | `validation_rules.min/max` للقيمة |\n| `select` | قائمة اختيار واحد | string من `options` | القيمة حرفياً أحد عناصر `options` |\n| `multi_select` | اختيار متعدد | array of strings من `options` | بدون تكرار |\n| `checkbox` | مفتاح نعم/لا | boolean | إذا كان `is_required = true` يجب أن تكون القيمة `true` |\n| `date` | منتقي تاريخ | string `YYYY-MM-DD` |  |\n\nتُرسل الإجابات عند إنشاء الطلب داخل `answers` باستخدام `key` الحقل، مثل `answers[units_count]=2`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — حقول النموذج",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/categories/{{sub_category_id}}/fields?service_type_id={{service_type_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "categories",
+                    "{{sub_category_id}}",
+                    "fields"
+                  ],
+                  "query": [
+                    {
+                      "key": "service_type_id",
+                      "value": "{{service_type_id}}",
+                      "description": "نوع الخدمة المختار (اختياري) لإضافة حقوله الخاصة",
+                      "disabled": false
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب حقول الطلب بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"category_id\": 4,\n            \"service_type_id\": null,\n            \"key\": \"units_count\",\n            \"label\": \"عدد الأجهزة\",\n            \"type\": \"number\",\n            \"options\": null,\n            \"validation_rules\": {\n                \"min\": 1,\n                \"max\": 20\n            },\n            \"placeholder\": \"مثال: 2\",\n            \"help_text\": null,\n            \"is_required\": true,\n            \"sort_order\": 1\n        },\n        {\n            \"id\": 2,\n            \"category_id\": 4,\n            \"service_type_id\": null,\n            \"key\": \"preferred_time\",\n            \"label\": \"الوقت المفضل للزيارة\",\n            \"type\": \"select\",\n            \"options\": [\n                \"صباحاً\",\n                \"ظهراً\",\n                \"مساءً\"\n            ],\n            \"validation_rules\": null,\n            \"placeholder\": null,\n            \"help_text\": null,\n            \"is_required\": false,\n            \"sort_order\": 2\n        },\n        {\n            \"id\": 3,\n            \"category_id\": 4,\n            \"service_type_id\": null,\n            \"key\": \"has_warranty\",\n            \"label\": \"هل الجهاز ضمن الكفالة؟\",\n            \"type\": \"checkbox\",\n            \"options\": null,\n            \"validation_rules\": null,\n            \"placeholder\": null,\n            \"help_text\": \"فعّل الخيار إذا كان الجهاز ما زال ضمن فترة الضمان\",\n            \"is_required\": false,\n            \"sort_order\": 3\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Cities — المدن",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cities",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cities"
+              ]
+            },
+            "description": "المدن الفعالة مرتبة حسب `sort_order`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — المدن",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/cities",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "cities"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب المدن بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"name\": \"دمشق\",\n            \"sort_order\": 0\n        },\n        {\n            \"id\": 2,\n            \"name\": \"ريف دمشق\",\n            \"sort_order\": 1\n        },\n        {\n            \"id\": 3,\n            \"name\": \"حلب\",\n            \"sort_order\": 2\n        },\n        {\n            \"id\": 4,\n            \"name\": \"حمص\",\n            \"sort_order\": 3\n        },\n        {\n            \"id\": 5,\n            \"name\": \"حماة\",\n            \"sort_order\": 4\n        },\n        {\n            \"id\": 6,\n            \"name\": \"اللاذقية\",\n            \"sort_order\": 5\n        },\n        {\n            \"id\": 7,\n            \"name\": \"طرطوس\",\n            \"sort_order\": 6\n        },\n        {\n            \"id\": 8,\n            \"name\": \"السويداء\",\n            \"sort_order\": 7\n        },\n        {\n            \"id\": 9,\n            \"name\": \"درعا\",\n            \"sort_order\": 8\n        },\n        {\n            \"id\": 10,\n            \"name\": \"دير الزور\",\n            \"sort_order\": 9\n        },\n        {\n            \"id\": 11,\n            \"name\": \"الحسكة\",\n            \"sort_order\": 10\n        },\n        {\n            \"id\": 12,\n            \"name\": \"الرقة\",\n            \"sort_order\": 11\n        },\n        {\n            \"id\": 13,\n            \"name\": \"إدلب\",\n            \"sort_order\": 12\n        },\n        {\n            \"id\": 14,\n            \"name\": \"القنيطرة\",\n            \"sort_order\": 13\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "City Areas — مناطق المدينة",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/cities/{{city_id}}/areas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "cities",
+                "{{city_id}}",
+                "areas"
+              ]
+            },
+            "description": "المناطق الفعالة داخل مدينة. حقل المنطقة اختياري في الطلب، لكن يجب أن تتبع المنطقة المدينة المختارة.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — المناطق",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/cities/{{city_id}}/areas",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "cities",
+                    "{{city_id}}",
+                    "areas"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب المناطق بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"city_id\": 1,\n            \"name\": \"المزة\",\n            \"sort_order\": 0\n        },\n        {\n            \"id\": 2,\n            \"city_id\": 1,\n            \"name\": \"المالكي\",\n            \"sort_order\": 1\n        },\n        {\n            \"id\": 3,\n            \"city_id\": 1,\n            \"name\": \"أبو رمانة\",\n            \"sort_order\": 2\n        },\n        {\n            \"id\": 4,\n            \"city_id\": 1,\n            \"name\": \"كفرسوسة\",\n            \"sort_order\": 3\n        },\n        {\n            \"id\": 5,\n            \"city_id\": 1,\n            \"name\": \"المهاجرين\",\n            \"sort_order\": 4\n        },\n        {\n            \"id\": 6,\n            \"city_id\": 1,\n            \"name\": \"باب توما\",\n            \"sort_order\": 5\n        },\n        {\n            \"id\": 7,\n            \"city_id\": 1,\n            \"name\": \"الميدان\",\n            \"sort_order\": 6\n        },\n        {\n            \"id\": 8,\n            \"city_id\": 1,\n            \"name\": \"ركن الدين\",\n            \"sort_order\": 7\n        },\n        {\n            \"id\": 9,\n            \"city_id\": 1,\n            \"name\": \"البرامكة\",\n            \"sort_order\": 8\n        },\n        {\n            \"id\": 10,\n            \"city_id\": 1,\n            \"name\": \"القصاع\",\n            \"sort_order\": 9\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Offer Duration Options — مدد استقبال العروض",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/offer-duration-options",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "offer-duration-options"
+              ]
+            },
+            "description": "المدد التي يختار منها العميل مدة استقبال العروض. الخيار الذي فيه `is_default = true` يُحدَّد افتراضياً.\n\nيُرسل `id` الخيار في `offer_duration_option_id` عند إنشاء الطلب.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — المدد المتاحة",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/offer-duration-options",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "offer-duration-options"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب مدد استقبال العروض بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"label\": \"24 ساعة\",\n            \"hours\": 24,\n            \"is_default\": false,\n            \"sort_order\": 0\n        },\n        {\n            \"id\": 2,\n            \"label\": \"48 ساعة\",\n            \"hours\": 48,\n            \"is_default\": true,\n            \"sort_order\": 1\n        },\n        {\n            \"id\": 3,\n            \"label\": \"3 أيام\",\n            \"hours\": 72,\n            \"is_default\": false,\n            \"sort_order\": 2\n        },\n        {\n            \"id\": 4,\n            \"label\": \"أسبوع\",\n            \"hours\": 168,\n            \"is_default\": false,\n            \"sort_order\": 3\n        }\n    ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Search — البحث في الخدمات",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/catalog/search?q=مكيف",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "catalog",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "مكيف",
+                  "description": "كلمة البحث (حرفان على الأقل)",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "البحث بالاسم في التصنيفات الفرعية وأنواع الخدمات، بحد أقصى 20 نتيجة لكل نوع.\n\nكل نتيجة تحمل التصنيف الأب، فيمكن الانتقال مباشرة إلى نموذج الطلب.\n\n| Query | إلزامي | الوصف |\n|---|---|---|\n| `q` | نعم | كلمة البحث، حرفان على الأقل |",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — نتائج البحث",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/catalog/search?q=مكيف",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "catalog",
+                    "search"
+                  ],
+                  "query": [
+                    {
+                      "key": "q",
+                      "value": "مكيف",
+                      "description": "كلمة البحث (حرفان على الأقل)",
+                      "disabled": false
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم البحث بنجاح\",\n    \"data\": {\n        \"categories\": [],\n        \"service_types\": [\n            {\n                \"id\": 7,\n                \"category_id\": 4,\n                \"name\": \"تركيب مكيف\",\n                \"description\": null,\n                \"sort_order\": 0,\n                \"category\": {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2,\n                    \"parent\": {\n                        \"id\": 1,\n                        \"parent_id\": null,\n                        \"name\": \"صيانة منزلية\",\n                        \"description\": null,\n                        \"icon_url\": null,\n                        \"sort_order\": 0\n                    }\n                }\n            },\n            {\n                \"id\": 8,\n                \"category_id\": 4,\n                \"name\": \"صيانة مكيف\",\n                \"description\": null,\n                \"sort_order\": 1,\n                \"category\": {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2,\n                    \"parent\": {\n                        \"id\": 1,\n                        \"parent_id\": null,\n                        \"name\": \"صيانة منزلية\",\n                        \"description\": null,\n                        \"icon_url\": null,\n                        \"sort_order\": 0\n                    }\n                }\n            },\n            {\n                \"id\": 9,\n                \"category_id\": 4,\n                \"name\": \"شحن غاز مكيف\",\n                \"description\": null,\n                \"sort_order\": 2,\n                \"category\": {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2,\n                    \"parent\": {\n                        \"id\": 1,\n                        \"parent_id\": null,\n                        \"name\": \"صيانة منزلية\",\n                        \"description\": null,\n                        \"icon_url\": null,\n                        \"sort_order\": 0\n                    }\n                }\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "App Settings — إعدادات التطبيق",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/settings",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "settings"
+              ]
+            },
+            "description": "الإعدادات العامة التي يحتاجها التطبيقان.\n\n| المفتاح | الوصف |\n|---|---|\n| `support.phone` / `support.whatsapp` / `support.email` | بيانات الدعم الفني (قد تكون `null`) |\n| `requests.max_attachments` | الحد الأقصى لعدد صور الطلب |\n| `currency` | عملة المنصة الوحيدة (`code` و`name` و`symbol`)، وتُعرض كل المبالغ بها |\n\n> المفاتيح تحتوي نقطة (`support.phone`)، فاقرأها كمفاتيح نصية لا كمسار متداخل.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "200 — الإعدادات",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/settings",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "settings"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب الإعدادات بنجاح\",\n    \"data\": {\n        \"support.phone\": null,\n        \"support.whatsapp\": null,\n        \"support.email\": null,\n        \"requests.max_attachments\": 5,\n        \"currency\": {\n            \"code\": \"SYP\",\n            \"name\": \"ليرة سورية جديدة\",\n            \"symbol\": \"ل.س\"\n        }\n    }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Customer App",
+      "description": "نقاط تطبيق العميل، وتحتاج token من حساب `customer` (`{{customer_token}}`).\n\n**تدفق إنشاء الطلب:** التصنيفات ← التصنيف الفرعي ← أنواع الخدمات ← الحقول الديناميكية ← المدن والمناطق ← مدد العروض ← إنشاء الطلب.",
+      "item": [
+        {
+          "name": "Create Service Request — إنشاء طلب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.id) { pm.collectionVariables.set('request_id', json.data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer/requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer",
+                "requests"
+              ]
+            },
+            "description": "إنشاء طلب خدمة ونشره مباشرة للتجار. يُرجع الطلب بحالة `receiving_offers` مع رقم مرجعي `reference_no`.\n\nالحد: 10 طلبات بالدقيقة.\n\n### Body (multipart/form-data)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `category_id` | integer | نعم | معرف **تصنيف فرعي** فعال |\n| `service_type_id` | integer | نعم | نوع خدمة فعال يتبع نفس التصنيف |\n| `city_id` | integer | نعم | مدينة فعالة |\n| `area_id` | integer | لا | منطقة فعالة تتبع المدينة |\n| `address_details` | string | لا | حتى 500 حرف، ولا يراه التاجر قبل اعتماد عرضه |\n| `latitude` / `longitude` | number | لا | يُرسلان معاً، ولا يراهما التاجر قبل الاعتماد |\n| `title` | string | نعم | من 3 إلى 150 حرفاً |\n| `description` | string | نعم | من 3 إلى 5000 حرف |\n| `is_urgent` | boolean | لا | `1` / `0`، بدون رسوم إضافية |\n| `offer_duration_option_id` | integer | نعم | من **Offer Duration Options** |\n| `images[]` | file[] | لا | jpg أو jpeg أو png أو webp، حتى 5MB للصورة، وعددها حتى `requests.max_attachments` |\n| `answers[<key>]` | حسب نوع الحقل | حسب `is_required` | إجابات الحقول الديناميكية. لحقل `multi_select` أرسل `answers[key][]` لكل قيمة |\n\n> مفاتيح `answers` غير المعرفة للتصنيف تُرفض، والتحقق من الإجابات يتم على الخادم حسب نوع كل حقل وقواعده.\n\n### الأخطاء\n| HTTP | الحالة |\n|---|---|\n| 422 | حقول غير صحيحة، وأخطاء الإجابات بمفاتيح مثل `answers.units_count` |\n| 403 | الـ token ليس من تطبيق العميل |",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "category_id",
+                  "description": "التصنيف الفرعي",
+                  "type": "text",
+                  "value": "{{sub_category_id}}"
+                },
+                {
+                  "key": "service_type_id",
+                  "description": "نوع الخدمة",
+                  "type": "text",
+                  "value": "{{service_type_id}}"
+                },
+                {
+                  "key": "city_id",
+                  "description": "المدينة",
+                  "type": "text",
+                  "value": "{{city_id}}"
+                },
+                {
+                  "key": "area_id",
+                  "description": "المنطقة (اختياري)",
+                  "type": "text",
+                  "value": "{{area_id}}"
+                },
+                {
+                  "key": "address_details",
+                  "description": "تفاصيل العنوان (اختياري)",
+                  "type": "text",
+                  "value": "شارع بغداد، بناء 12، الطابق الثالث"
+                },
+                {
+                  "key": "latitude",
+                  "description": "خط العرض (اختياري)",
+                  "type": "text",
+                  "value": "33.5138"
+                },
+                {
+                  "key": "longitude",
+                  "description": "خط الطول (اختياري)",
+                  "type": "text",
+                  "value": "36.2765"
+                },
+                {
+                  "key": "title",
+                  "description": "عنوان الطلب",
+                  "type": "text",
+                  "value": "صيانة مكيفين سبليت"
+                },
+                {
+                  "key": "description",
+                  "description": "وصف الطلب",
+                  "type": "text",
+                  "value": "المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز."
+                },
+                {
+                  "key": "is_urgent",
+                  "description": "طلب مستعجل 1/0",
+                  "type": "text",
+                  "value": "1"
+                },
+                {
+                  "key": "offer_duration_option_id",
+                  "description": "مدة استقبال العروض",
+                  "type": "text",
+                  "value": "{{offer_duration_option_id}}"
+                },
+                {
+                  "key": "images[]",
+                  "description": "صورة 1 (اختياري)",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "images[]",
+                  "description": "صورة 2 (اختياري)",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "answers[units_count]",
+                  "description": "حقل number إلزامي (مثال)",
+                  "type": "text",
+                  "value": "2"
+                },
+                {
+                  "key": "answers[preferred_time]",
+                  "description": "حقل select (مثال)",
+                  "type": "text",
+                  "value": "مساءً"
+                },
+                {
+                  "key": "answers[has_warranty]",
+                  "description": "حقل checkbox (مثال)",
+                  "type": "text",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "201 — تم نشر الطلب",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "category_id",
+                      "description": "التصنيف الفرعي",
+                      "type": "text",
+                      "value": "{{sub_category_id}}"
+                    },
+                    {
+                      "key": "service_type_id",
+                      "description": "نوع الخدمة",
+                      "type": "text",
+                      "value": "{{service_type_id}}"
+                    },
+                    {
+                      "key": "city_id",
+                      "description": "المدينة",
+                      "type": "text",
+                      "value": "{{city_id}}"
+                    },
+                    {
+                      "key": "area_id",
+                      "description": "المنطقة (اختياري)",
+                      "type": "text",
+                      "value": "{{area_id}}"
+                    },
+                    {
+                      "key": "address_details",
+                      "description": "تفاصيل العنوان (اختياري)",
+                      "type": "text",
+                      "value": "شارع بغداد، بناء 12، الطابق الثالث"
+                    },
+                    {
+                      "key": "latitude",
+                      "description": "خط العرض (اختياري)",
+                      "type": "text",
+                      "value": "33.5138"
+                    },
+                    {
+                      "key": "longitude",
+                      "description": "خط الطول (اختياري)",
+                      "type": "text",
+                      "value": "36.2765"
+                    },
+                    {
+                      "key": "title",
+                      "description": "عنوان الطلب",
+                      "type": "text",
+                      "value": "صيانة مكيفين سبليت"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف الطلب",
+                      "type": "text",
+                      "value": "المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز."
+                    },
+                    {
+                      "key": "is_urgent",
+                      "description": "طلب مستعجل 1/0",
+                      "type": "text",
+                      "value": "1"
+                    },
+                    {
+                      "key": "offer_duration_option_id",
+                      "description": "مدة استقبال العروض",
+                      "type": "text",
+                      "value": "{{offer_duration_option_id}}"
+                    },
+                    {
+                      "key": "images[]",
+                      "description": "صورة 1 (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "images[]",
+                      "description": "صورة 2 (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "answers[units_count]",
+                      "description": "حقل number إلزامي (مثال)",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "answers[preferred_time]",
+                      "description": "حقل select (مثال)",
+                      "type": "text",
+                      "value": "مساءً"
+                    },
+                    {
+                      "key": "answers[has_warranty]",
+                      "description": "حقل checkbox (مثال)",
+                      "type": "text",
+                      "value": "0"
+                    }
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم نشر الطلب بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-26T22:43:45+00:00\",\n        \"offers_deadline_at\": \"2026-12-28T22:43:45+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/432zSWtRfyYMqxmp2yTqDzHxrb6ajsJkf8se4lrM.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/tc7z2XfhWmgCRWKxI0aW5d3xOqPwLSmn3m4FU2iu.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-26T22:43:45+00:00\"\n    }\n}"
+            },
+            {
+              "name": "422 — أخطاء في النموذج",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "category_id",
+                      "description": "التصنيف الفرعي",
+                      "type": "text",
+                      "value": "{{sub_category_id}}"
+                    },
+                    {
+                      "key": "service_type_id",
+                      "description": "نوع الخدمة",
+                      "type": "text",
+                      "value": "{{service_type_id}}"
+                    },
+                    {
+                      "key": "city_id",
+                      "description": "المدينة",
+                      "type": "text",
+                      "value": "{{city_id}}"
+                    },
+                    {
+                      "key": "area_id",
+                      "description": "المنطقة (اختياري)",
+                      "type": "text",
+                      "value": "{{area_id}}"
+                    },
+                    {
+                      "key": "address_details",
+                      "description": "تفاصيل العنوان (اختياري)",
+                      "type": "text",
+                      "value": "شارع بغداد، بناء 12، الطابق الثالث"
+                    },
+                    {
+                      "key": "latitude",
+                      "description": "خط العرض (اختياري)",
+                      "type": "text",
+                      "value": "33.5138"
+                    },
+                    {
+                      "key": "longitude",
+                      "description": "خط الطول (اختياري)",
+                      "type": "text",
+                      "value": "36.2765"
+                    },
+                    {
+                      "key": "title",
+                      "description": "عنوان الطلب",
+                      "type": "text",
+                      "value": "صيانة مكيفين سبليت"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف الطلب",
+                      "type": "text",
+                      "value": "المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز."
+                    },
+                    {
+                      "key": "is_urgent",
+                      "description": "طلب مستعجل 1/0",
+                      "type": "text",
+                      "value": "1"
+                    },
+                    {
+                      "key": "offer_duration_option_id",
+                      "description": "مدة استقبال العروض",
+                      "type": "text",
+                      "value": "{{offer_duration_option_id}}"
+                    },
+                    {
+                      "key": "images[]",
+                      "description": "صورة 1 (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "images[]",
+                      "description": "صورة 2 (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "answers[units_count]",
+                      "description": "حقل number إلزامي (مثال)",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "answers[preferred_time]",
+                      "description": "حقل select (مثال)",
+                      "type": "text",
+                      "value": "مساءً"
+                    },
+                    {
+                      "key": "answers[has_warranty]",
+                      "description": "حقل checkbox (مثال)",
+                      "type": "text",
+                      "value": "0"
+                    }
+                  ]
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"حقل نوع الخدمة مطلوب.\",\n    \"errors\": {\n        \"service_type_id\": [\n            \"حقل نوع الخدمة مطلوب.\"\n        ],\n        \"city_id\": [\n            \"حقل المدينة مطلوب.\"\n        ],\n        \"title\": [\n            \"حقل عنوان الطلب يجب أن يحتوي على 3 رموز على الأقل.\"\n        ],\n        \"description\": [\n            \"حقل وصف الطلب مطلوب.\"\n        ],\n        \"offer_duration_option_id\": [\n            \"حقل مدة استقبال العروض مطلوب.\"\n        ],\n        \"answers.units_count\": [\n            \"حقل عدد الأجهزة مطلوب.\"\n        ],\n        \"answers.preferred_time\": [\n            \"قيمة الوقت المفضل للزيارة غير صحيحة.\"\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "My Requests — طلباتي",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer/requests?per_page=15",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "receiving_offers",
+                  "description": "فلترة بالحالة (اختياري)",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "رقم الصفحة",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "15",
+                  "description": "1-50",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "قائمة طلبات العميل، الأحدث أولاً، مع pagination.\n\n| Query | الوصف |\n|---|---|\n| `status` | فلترة بالحالة (انظر الجدول) |\n| `page` | رقم الصفحة |\n| `per_page` | من 1 إلى 50، والافتراضي 15 |\n\n### حالات الطلب\n| status | status_label | المعنى |\n|---|---|---|\n| `receiving_offers` | بانتظار العروض | يستقبل العروض |\n| `offers_received` | وصلت عروض | وصل عرض واحد على الأقل وما زال يستقبل |\n| `awaiting_selection` | بانتظار اختيار العميل | انتهت المدة ووصلت عروض، والعميل يستطيع الاختيار |\n| `expired` | انتهى دون عروض | انتهت المدة دون أي عرض |\n| `selected` | تم اختيار عرض |  |\n| `cancellation_pending` | طلب إلغاء الاختيار قيد المراجعة |  |\n| `completed` | مكتمل | حالة نهائية |\n| `cancelled` | ملغي | حالة نهائية |\n\n`remaining_seconds` هو الوقت المتبقي لاستقبال العروض بالثواني (`0` بعد انتهاء المدة)، ويُستخدم للعداد التنازلي."
+          },
+          "response": [
+            {
+              "name": "200 — قائمة الطلبات",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests?per_page=15",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "receiving_offers",
+                      "description": "فلترة بالحالة (اختياري)",
+                      "disabled": true
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "description": "رقم الصفحة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "15",
+                      "description": "1-50",
+                      "disabled": false
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n            \"latitude\": \"33.5138000\",\n            \"longitude\": \"36.2765000\",\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-26T22:43:45+00:00\",\n            \"offers_deadline_at\": \"2026-12-28T22:43:45+00:00\",\n            \"remaining_seconds\": 172799,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/432zSWtRfyYMqxmp2yTqDzHxrb6ajsJkf8se4lrM.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/tc7z2XfhWmgCRWKxI0aW5d3xOqPwLSmn3m4FU2iu.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-26T22:43:45+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Request Details — تفاصيل الطلب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer/requests/{{request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer",
+                "requests",
+                "{{request_id}}"
+              ]
+            },
+            "description": "تفاصيل طلب يملكه العميل: الصور، وإجابات الحقول، والعنوان الكامل، والإحداثيات، وعدد العروض، والوقت المتبقي.\n\nطلب عميل آخر يُرجع `404` مع `not_found`."
+          },
+          "response": [
+            {
+              "name": "200 — تفاصيل الطلب",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests/{{request_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests",
+                    "{{request_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-26T22:43:45+00:00\",\n        \"offers_deadline_at\": \"2026-12-28T22:43:45+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/432zSWtRfyYMqxmp2yTqDzHxrb6ajsJkf8se4lrM.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/tc7z2XfhWmgCRWKxI0aW5d3xOqPwLSmn3m4FU2iu.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-26T22:43:45+00:00\"\n    }\n}"
+            },
+            {
+              "name": "404 — الطلب غير موجود",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests/{{request_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests",
+                    "{{request_id}}"
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"العنصر المطلوب غير موجود\",\n    \"errors\": {\n        \"code\": \"not_found\"\n    }\n}"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{customer_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "5. Merchant App",
+      "description": "نقاط تطبيق التاجر، وتحتاج token من حساب `merchant` (`{{merchant_token}}`).\n\nبعد أول دخول اجلب **الملف التجاري**، وإذا كان `is_completed = false` اعرض شاشة استكمال الملف.",
+      "item": [
+        {
+          "name": "Get Business Profile — الملف التجاري",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "profile"
+              ]
+            },
+            "description": "الملف التجاري للتاجر.\n\n`is_completed = false` مع `profile = null` تعني أن التاجر لم يُكمل ملفه، فيجب توجيهه إلى شاشة استكمال الملف.\n\n### حالات التوثيق `verification_status`\n| القيمة | التسمية |\n|---|---|\n| `not_verified` | غير موثق |\n| `pending_review` | قيد المراجعة |\n| `verified` | موثق |\n| `rejected` | مرفوض |\n| `additional_info_required` | مطلوب استكمال معلومات |\n\n> التوثيق ليس شرطاً لتقديم العروض."
+          },
+          "response": [
+            {
+              "name": "200 — الملف مكتمل",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "profile"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/noV6wInBHygTXRIREQtRwwHO9ImUq0M7cLFkdeAq.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
+            },
+            {
+              "name": "200 — لم يُستكمل الملف بعد",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "profile"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"is_completed\": false,\n        \"profile\": null\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Save Business Profile — حفظ الملف التجاري",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "profile"
+              ]
+            },
+            "description": "إنشاء الملف التجاري أو تعديله. أول استدعاء ينشئ الملف، والاستدعاءات التالية تستبدل بياناته.\n\n> يُرسل بطريقة `POST` مع `_method=PUT` لأنه يحمل ملف الشعار (multipart). عند التعديل أرسل **كل** الحقول، لأن العملية استبدال كامل.\n\n### Body (multipart/form-data)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `_method` | string | نعم | `PUT` |\n| `business_name` | string | نعم | من 2 إلى 150 حرفاً |\n| `owner_name` | string | لا | حتى 150 حرفاً |\n| `business_type` | string | لا | حتى 100 حرف |\n| `description` | string | لا | حتى 2000 حرف |\n| `city_id` | integer | نعم | مدينة فعالة |\n| `area_id` | integer | لا | منطقة تتبع المدينة |\n| `address` | string | لا | حتى 255 حرفاً |\n| `contact_phone` | string | لا | رقم موبايل سوري. تُقبل الصيغ `0991234567` و`963991234567` و`00963991234567` و`+963 99 123 4567`، ويُخزّن دائماً بالصيغة `+963991234567` |\n| `whatsapp` | string | لا | نفس صيغ رقم الهاتف |\n| `logo` | file | لا | صورة حتى 4MB، وتستبدل الشعار القديم |\n| `category_ids[]` | integer[] | نعم | من 1 إلى 20 تصنيفاً يعمل بها التاجر (رئيسية أو فرعية) |\n",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "_method",
+                  "description": "Method spoofing لإرسال ملف",
+                  "type": "text",
+                  "value": "PUT"
+                },
+                {
+                  "key": "business_name",
+                  "description": "الاسم التجاري",
+                  "type": "text",
+                  "value": "مؤسسة النسيم للتكييف"
+                },
+                {
+                  "key": "owner_name",
+                  "description": "اسم صاحب النشاط",
+                  "type": "text",
+                  "value": "خالد يوسف"
+                },
+                {
+                  "key": "business_type",
+                  "description": "نوع النشاط",
+                  "type": "text",
+                  "value": "صيانة وتركيب"
+                },
+                {
+                  "key": "description",
+                  "description": "نبذة",
+                  "type": "text",
+                  "value": "صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل."
+                },
+                {
+                  "key": "city_id",
+                  "description": "المدينة",
+                  "type": "text",
+                  "value": "{{city_id}}"
+                },
+                {
+                  "key": "area_id",
+                  "description": "المنطقة",
+                  "type": "text",
+                  "value": "{{area_id}}"
+                },
+                {
+                  "key": "address",
+                  "description": "العنوان",
+                  "type": "text",
+                  "value": "المزة، شارع الفيلات الغربية"
+                },
+                {
+                  "key": "contact_phone",
+                  "description": "رقم التواصل",
+                  "type": "text",
+                  "value": "0944556677"
+                },
+                {
+                  "key": "whatsapp",
+                  "description": "واتساب",
+                  "type": "text",
+                  "value": "0944556677"
+                },
+                {
+                  "key": "logo",
+                  "description": "الشعار (اختياري)",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "category_ids[]",
+                  "description": "تصنيف 1",
+                  "type": "text",
+                  "value": "{{sub_category_id}}"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم حفظ الملف",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "profile"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "_method",
+                      "description": "Method spoofing لإرسال ملف",
+                      "type": "text",
+                      "value": "PUT"
+                    },
+                    {
+                      "key": "business_name",
+                      "description": "الاسم التجاري",
+                      "type": "text",
+                      "value": "مؤسسة النسيم للتكييف"
+                    },
+                    {
+                      "key": "owner_name",
+                      "description": "اسم صاحب النشاط",
+                      "type": "text",
+                      "value": "خالد يوسف"
+                    },
+                    {
+                      "key": "business_type",
+                      "description": "نوع النشاط",
+                      "type": "text",
+                      "value": "صيانة وتركيب"
+                    },
+                    {
+                      "key": "description",
+                      "description": "نبذة",
+                      "type": "text",
+                      "value": "صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل."
+                    },
+                    {
+                      "key": "city_id",
+                      "description": "المدينة",
+                      "type": "text",
+                      "value": "{{city_id}}"
+                    },
+                    {
+                      "key": "area_id",
+                      "description": "المنطقة",
+                      "type": "text",
+                      "value": "{{area_id}}"
+                    },
+                    {
+                      "key": "address",
+                      "description": "العنوان",
+                      "type": "text",
+                      "value": "المزة، شارع الفيلات الغربية"
+                    },
+                    {
+                      "key": "contact_phone",
+                      "description": "رقم التواصل",
+                      "type": "text",
+                      "value": "0944556677"
+                    },
+                    {
+                      "key": "whatsapp",
+                      "description": "واتساب",
+                      "type": "text",
+                      "value": "0944556677"
+                    },
+                    {
+                      "key": "logo",
+                      "description": "الشعار (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "category_ids[]",
+                      "description": "تصنيف 1",
+                      "type": "text",
+                      "value": "{{sub_category_id}}"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم حفظ الملف التجاري بنجاح\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/noV6wInBHygTXRIREQtRwwHO9ImUq0M7cLFkdeAq.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
+            },
+            {
+              "name": "422 — أخطاء في الحقول",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "profile"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "_method",
+                      "description": "Method spoofing لإرسال ملف",
+                      "type": "text",
+                      "value": "PUT"
+                    },
+                    {
+                      "key": "business_name",
+                      "description": "الاسم التجاري",
+                      "type": "text",
+                      "value": "مؤسسة النسيم للتكييف"
+                    },
+                    {
+                      "key": "owner_name",
+                      "description": "اسم صاحب النشاط",
+                      "type": "text",
+                      "value": "خالد يوسف"
+                    },
+                    {
+                      "key": "business_type",
+                      "description": "نوع النشاط",
+                      "type": "text",
+                      "value": "صيانة وتركيب"
+                    },
+                    {
+                      "key": "description",
+                      "description": "نبذة",
+                      "type": "text",
+                      "value": "صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل."
+                    },
+                    {
+                      "key": "city_id",
+                      "description": "المدينة",
+                      "type": "text",
+                      "value": "{{city_id}}"
+                    },
+                    {
+                      "key": "area_id",
+                      "description": "المنطقة",
+                      "type": "text",
+                      "value": "{{area_id}}"
+                    },
+                    {
+                      "key": "address",
+                      "description": "العنوان",
+                      "type": "text",
+                      "value": "المزة، شارع الفيلات الغربية"
+                    },
+                    {
+                      "key": "contact_phone",
+                      "description": "رقم التواصل",
+                      "type": "text",
+                      "value": "0944556677"
+                    },
+                    {
+                      "key": "whatsapp",
+                      "description": "واتساب",
+                      "type": "text",
+                      "value": "0944556677"
+                    },
+                    {
+                      "key": "logo",
+                      "description": "الشعار (اختياري)",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "category_ids[]",
+                      "description": "تصنيف 1",
+                      "type": "text",
+                      "value": "{{sub_category_id}}"
+                    }
+                  ]
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"حقل الاسم التجاري مطلوب.\",\n    \"errors\": {\n        \"business_name\": [\n            \"حقل الاسم التجاري مطلوب.\"\n        ],\n        \"contact_phone\": [\n            \"رقم التواصل غير صالح، يرجى إدخال رقم موبايل سوري صحيح.\"\n        ],\n        \"category_ids\": [\n            \"يرجى اختيار تصنيف واحد على الأقل لنشاطك.\"\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Available Requests — الطلبات المتاحة",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/requests?my_categories=1&sort=newest",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "my_categories",
+                  "value": "1",
+                  "description": "فقط تصنيفاتي",
+                  "disabled": false
+                },
+                {
+                  "key": "sort",
+                  "value": "newest",
+                  "description": "newest | deadline",
+                  "disabled": false
+                },
+                {
+                  "key": "category_id",
+                  "value": "{{sub_category_id}}",
+                  "description": "تصنيف",
+                  "disabled": true
+                },
+                {
+                  "key": "service_type_id",
+                  "value": "{{service_type_id}}",
+                  "description": "نوع خدمة",
+                  "disabled": true
+                },
+                {
+                  "key": "city_id",
+                  "value": "{{city_id}}",
+                  "description": "مدينة",
+                  "disabled": true
+                },
+                {
+                  "key": "area_id",
+                  "value": "{{area_id}}",
+                  "description": "منطقة",
+                  "disabled": true
+                },
+                {
+                  "key": "is_urgent",
+                  "value": "1",
+                  "description": "المستعجلة فقط",
+                  "disabled": true
+                },
+                {
+                  "key": "published_from",
+                  "value": "2026-12-01",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "15",
+                  "description": "1-50",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "الطلبات المفتوحة التي ما زالت تستقبل عروضاً، أي لم تنتهِ مدتها ولم تُخفِها الإدارة، مع pagination.\n\nلا تظهر للتاجر بيانات العميل، ولا العنوان التفصيلي، ولا الإحداثيات.\n\n| Query | النوع | الوصف |\n|---|---|---|\n| `my_categories` | boolean | `1` = فقط الطلبات في تصنيفات التاجر |\n| `category_id` | integer | تصنيف رئيسي أو فرعي |\n| `service_type_id` | integer | نوع الخدمة |\n| `city_id` / `area_id` | integer | الموقع |\n| `is_urgent` | boolean | المستعجلة فقط |\n| `published_from` | date | منشورة منذ تاريخ `YYYY-MM-DD` |\n| `sort` | enum | `newest` (الافتراضي) أو `deadline` (الأقرب انتهاءً أولاً) |\n| `page` / `per_page` | integer | `per_page` من 1 إلى 50 |"
+          },
+          "response": [
+            {
+              "name": "200 — الطلبات المتاحة",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests?my_categories=1&sort=newest",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests"
+                  ],
+                  "query": [
+                    {
+                      "key": "my_categories",
+                      "value": "1",
+                      "description": "فقط تصنيفاتي",
+                      "disabled": false
+                    },
+                    {
+                      "key": "sort",
+                      "value": "newest",
+                      "description": "newest | deadline",
+                      "disabled": false
+                    },
+                    {
+                      "key": "category_id",
+                      "value": "{{sub_category_id}}",
+                      "description": "تصنيف",
+                      "disabled": true
+                    },
+                    {
+                      "key": "service_type_id",
+                      "value": "{{service_type_id}}",
+                      "description": "نوع خدمة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "city_id",
+                      "value": "{{city_id}}",
+                      "description": "مدينة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "area_id",
+                      "value": "{{area_id}}",
+                      "description": "منطقة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "is_urgent",
+                      "value": "1",
+                      "description": "المستعجلة فقط",
+                      "disabled": true
+                    },
+                    {
+                      "key": "published_from",
+                      "value": "2026-12-01",
+                      "description": "YYYY-MM-DD",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "15",
+                      "description": "1-50",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-26T22:43:45+00:00\",\n            \"offers_deadline_at\": \"2026-12-28T22:43:45+00:00\",\n            \"remaining_seconds\": 172799,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/432zSWtRfyYMqxmp2yTqDzHxrb6ajsJkf8se4lrM.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/tc7z2XfhWmgCRWKxI0aW5d3xOqPwLSmn3m4FU2iu.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-26T22:43:45+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Request Details — تفاصيل طلب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/requests/{{request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "requests",
+                "{{request_id}}"
+              ]
+            },
+            "description": "تفاصيل طلب مفتوح كما يراها التاجر قبل تقديم العرض: الوصف، والصور، وإجابات الحقول، والمنطقة، والوقت المتبقي.\n\nلا يتضمن العنوان التفصيلي ولا الإحداثيات ولا بيانات العميل، فهذه تظهر بعد اعتماد العرض فقط.\n\nالطلب المغلق أو المخفي أو المنتهي يُرجع `404`."
+          },
+          "response": [
+            {
+              "name": "200 — تفاصيل الطلب",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-26T22:43:45+00:00\",\n        \"offers_deadline_at\": \"2026-12-28T22:43:45+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/432zSWtRfyYMqxmp2yTqDzHxrb6ajsJkf8se4lrM.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/tc7z2XfhWmgCRWKxI0aW5d3xOqPwLSmn3m4FU2iu.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-26T22:43:45+00:00\"\n    }\n}"
+            },
+            {
+              "name": "403 — token من تطبيق آخر",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}"
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"ليس لديك صلاحية لتنفيذ هذا الإجراء\"\n}"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{merchant_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api",
+      "type": "string",
+      "description": "عنوان الـ API"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string",
+      "description": "يُحفظ تلقائياً بعد تأكيد الدخول"
+    },
+    {
+      "key": "customer_token",
+      "value": "",
+      "type": "string",
+      "description": "token حساب العميل"
+    },
+    {
+      "key": "merchant_token",
+      "value": "",
+      "type": "string",
+      "description": "token حساب التاجر"
+    },
+    {
+      "key": "phone",
+      "value": "0991234567",
+      "type": "string"
+    },
+    {
+      "key": "otp_code",
+      "value": "",
+      "type": "string",
+      "description": "الكود المستلم (محلياً من laravel.log)"
+    },
+    {
+      "key": "sub_category_id",
+      "value": "4",
+      "type": "string",
+      "description": "تصنيف فرعي (تكييف وتبريد في البيانات الأولية)"
+    },
+    {
+      "key": "service_type_id",
+      "value": "8",
+      "type": "string",
+      "description": "نوع خدمة (صيانة مكيف)"
+    },
+    {
+      "key": "city_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "area_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "offer_duration_option_id",
+      "value": "2",
+      "type": "string",
+      "description": "48 ساعة (الافتراضي)"
+    },
+    {
+      "key": "request_id",
+      "value": "1",
+      "type": "string",
+      "description": "يُحفظ تلقائياً بعد إنشاء طلب"
+    }
+  ]
+}
