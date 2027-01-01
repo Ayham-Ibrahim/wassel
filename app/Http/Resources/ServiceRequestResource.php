@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\RequestAnswer;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Services\Fees\CategoryFeeResolver;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,6 +30,7 @@ class ServiceRequestResource extends JsonResource
         $viewer = $request->user();
         $isAdmin = $viewer instanceof Admin;
         $isOwner = $viewer instanceof User && $viewer->id === $this->customer_id;
+        $isMerchant = $viewer instanceof User && $viewer->isMerchant();
         $canSeeExactLocation = $isAdmin || $isOwner;
 
         return [
@@ -63,6 +65,14 @@ class ServiceRequestResource extends JsonResource
                 'value' => $answer->value,
             ])),
             'created_at' => $this->created_at?->toIso8601String(),
+            $this->mergeWhen($isMerchant, fn () => [
+                'offer_fee_points' => $this->relationLoaded('category') ? app(CategoryFeeResolver::class)->offerFeeFor($this->category) : null,
+                'my_offer' => $this->whenLoaded('offers', function () {
+                    $offer = $this->offers->firstWhere('cycle', $this->cycle);
+
+                    return $offer ? ['id' => $offer->id, 'status' => $offer->status->value, 'amount' => $offer->amount] : null;
+                }),
+            ]),
             $this->mergeWhen($isAdmin, fn () => [
                 'customer' => new UserResource($this->whenLoaded('customer')),
                 'is_hidden' => $this->is_hidden,

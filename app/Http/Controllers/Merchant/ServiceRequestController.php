@@ -7,8 +7,11 @@ use App\Http\Requests\Merchant\IndexServiceRequestRequest;
 use App\Http\Resources\ServiceRequestResource;
 use App\Models\ServiceRequest;
 use App\Services\ServiceRequests\ServiceRequestService;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Requests a merchant can currently bid on: published, not hidden, offer window still open.
@@ -22,7 +25,7 @@ class ServiceRequestController extends Controller
             : null;
 
         $serviceRequests = ServiceRequest::openForOffers()
-            ->with(ServiceRequestService::LIST_RELATIONS)
+            ->with([...ServiceRequestService::LIST_RELATIONS, ...$this->myOffers($request)])
             ->when($request->filled('category_id'), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('category_id', $request->integer('category_id'))
                 ->orWhere('main_category_id', $request->integer('category_id'))))
@@ -45,12 +48,22 @@ class ServiceRequestController extends Controller
         return $this->paginate($serviceRequests, resourceClass: ServiceRequestResource::class);
     }
 
-    public function show(int $serviceRequest): JsonResponse
+    public function show(Request $request, int $serviceRequest): JsonResponse
     {
         $serviceRequest = ServiceRequest::openForOffers()
-            ->with(ServiceRequestService::DETAIL_RELATIONS)
+            ->with([...ServiceRequestService::DETAIL_RELATIONS, ...$this->myOffers($request)])
             ->findOrFail($serviceRequest);
 
         return $this->success(new ServiceRequestResource($serviceRequest));
+    }
+
+    /**
+     * Load the merchant's own offers so each request shows whether they already offered.
+     *
+     * @return array<string, Closure>
+     */
+    private function myOffers(Request $request): array
+    {
+        return ['offers' => fn (HasMany $query) => $query->where('merchant_id', $request->user()->id)];
     }
 }

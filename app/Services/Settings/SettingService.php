@@ -40,6 +40,30 @@ class SettingService
             'group' => 'support',
             'description' => 'البريد الإلكتروني للدعم الفني',
         ],
+        'fees.default_offer_fee_points' => [
+            'rules' => ['required', 'integer', 'between:0,100000'],
+            'public' => false,
+            'group' => 'fees',
+            'description' => 'رسوم تقديم العرض الافتراضية بالنقاط (للتصنيفات بلا رسوم مخصصة)',
+        ],
+        'fees.default_selection_fee_points' => [
+            'rules' => ['required', 'integer', 'between:0,100000'],
+            'public' => false,
+            'group' => 'fees',
+            'description' => 'رسوم اختيار العرض الافتراضية بالنقاط (للتصنيفات بلا رسوم مخصصة)',
+        ],
+        'top_up.shamcash_account' => [
+            'rules' => ['nullable', 'string', 'max:100'],
+            'public' => true,
+            'group' => 'top_up',
+            'description' => 'رقم أو معرف حساب ShamCash لاستقبال دفعات الشحن',
+        ],
+        'top_up.instructions' => [
+            'rules' => ['nullable', 'string', 'max:2000'],
+            'public' => true,
+            'group' => 'top_up',
+            'description' => 'تعليمات الدفع التي تظهر للتاجر قبل طلب الشحن',
+        ],
         'requests.max_attachments' => [
             'rules' => ['required', 'integer', 'between:1,10'],
             'public' => true,

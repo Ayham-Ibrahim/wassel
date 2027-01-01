@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -94,6 +95,14 @@ class Category extends Model
     /**
      * Whether other records depend on this category, so it may only be deactivated, not deleted.
      */
+    /**
+     * @return HasOne<CategoryFee, $this>
+     */
+    public function fee(): HasOne
+    {
+        return $this->hasOne(CategoryFee::class);
+    }
+
     public function isInUse(): bool
     {
         return $this->children()->exists()

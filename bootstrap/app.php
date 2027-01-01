@@ -1,5 +1,7 @@
 <?php
 
+use App\Exceptions\BusinessRuleException;
+use App\Exceptions\InsufficientBalanceException;
 use App\Exceptions\InvalidStatusTransitionException;
 use App\Http\Middleware\EnsureAccountIsActive;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -57,6 +59,22 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (AuthorizationException $exception, Request $request) use ($envelope) {
             if ($request->is('api/*')) {
                 return $envelope('ليس لديك صلاحية لتنفيذ هذا الإجراء', 403, ['code' => 'forbidden']);
+            }
+        });
+
+        $exceptions->render(function (BusinessRuleException $exception, Request $request) use ($envelope) {
+            if ($request->is('api/*')) {
+                return $envelope($exception->getMessage(), $exception->status, ['code' => $exception->errorCode, ...$exception->context]);
+            }
+        });
+
+        $exceptions->render(function (InsufficientBalanceException $exception, Request $request) use ($envelope) {
+            if ($request->is('api/*')) {
+                return $envelope('رصيد النقاط غير كافٍ لإتمام العملية، يرجى شحن الرصيد', 409, [
+                    'code' => 'insufficient_balance',
+                    'balance' => $exception->balance,
+                    'required' => $exception->required,
+                ]);
             }
         });
 

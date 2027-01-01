@@ -15,6 +15,8 @@ class SystemSettingSeeder extends Seeder
      */
     private const DEFAULTS = [
         'requests.max_attachments' => 5,
+        'fees.default_offer_fee_points' => 0,
+        'fees.default_selection_fee_points' => 0,
     ];
 
     /**

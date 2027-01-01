@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a6ba4a41-6c33-5521-ab7a-5a66a1c498c9",
     "name": "Munaqasa — Mobile API (Customer & Merchant)",
-    "description": "# Munaqasa — Mobile API\n\nواجهات API لتطبيقَي **العميل** و**التاجر** في منصة مناقصة (Reverse Bidding).\n\n## البيئة\n- `base_url`: عنوان الـ API ومعه `/api`. محلياً: `http://localhost:8000/api`.\n- كل طلب يجب أن يحمل `Accept: application/json`.\n- النقاط المحمية تحتاج `Authorization: Bearer <token>`.\n\n## تدفق الدخول (OTP)\n1. **Register** أو **Login** يرسل كود OTP من 4 أرقام إلى الهاتف. الكود صالح 4 دقائق، وإعادة الإرسال متاحة بعد 60 ثانية.\n2. **Confirm Registration** أو **Confirm Login** يُرجع `access_token`.\n3. أرسل `fcm_token` و`platform` عند التأكيد لتفعيل الإشعارات على الجهاز.\n\n> **سيرفر الاختبار:** عند تفعيل `OTP_EXPOSE_CODE=true`، تُرجع نقاط Register وLogin وResend الكود في `data.debug_otp_code`، فلا حاجة لانتظار رسالة SMS. يُعطَّل هذا الخيار قبل الإطلاق، ولا يجوز أن يعتمد عليه التطبيق في الإنتاج.\n\n`account_type` يحدد التطبيق: `customer` أو `merchant`. token العميل لا يعمل على نقاط التاجر والعكس (403). يمكن لنفس الرقم امتلاك حسابين منفصلين.\n\n## شكل الاستجابة الموحد\n```json\n{ \"status\": \"success\", \"message\": \"رسالة للعرض\", \"data\": {} }\n```\n```json\n{ \"status\": \"error\", \"message\": \"رسالة للعرض\", \"errors\": { \"code\": \"machine_readable_code\" } }\n```\n- `message` باللغة العربية وجاهزة للعرض للمستخدم.\n- في أخطاء التحقق (422) يحتوي `errors` على مصفوفة رسائل لكل حقل، و`message` هي أول رسالة.\n- في أخطاء منطق العمل يحتوي `errors.code` على رمز ثابت تبني عليه منطق التطبيق.\n\n## القوائم (Pagination)\n```json\n\"meta\": { \"current_page\": 1, \"per_page\": 15, \"total\": 42, \"last_page\": 3 }\n```\n\n## رموز الأخطاء الثابتة\n| HTTP | `errors.code` | المعنى | ما يفعله التطبيق |\n|---|---|---|---|\n| 401 | `unauthenticated` | token غير صالح | الانتقال إلى شاشة الدخول |\n| 403 | `account_suspended` | الحساب معطل | تسجيل الخروج وعرض الرسالة |\n| 404 | `not_found` | العنصر غير موجود | — |\n| 404 | `account_not_found` | الرقم غير مسجل | التوجيه إلى التسجيل |\n| 409 | `phone_already_registered` | الرقم مسجل | التوجيه إلى الدخول |\n| 409 | `already_verified` | الحساب مفعل | التوجيه إلى الدخول |\n| 422 | `otp_invalid` | كود خاطئ (`remaining_attempts`) | — |\n| 422 | `otp_expired` | كود منتهٍ | طلب كود جديد |\n| 429 | `otp_attempts_exceeded` | تجاوز المحاولات | طلب كود جديد |\n| 429 | `otp_cooldown` | انتظر `retry_after` ثانية | عداد تنازلي |\n| 429 | `too_many_requests` | حد الطلبات (`retry_after`) | إعادة المحاولة لاحقاً |\n| 503 | `otp_delivery_failed` | فشل إرسال الرسالة | إعادة المحاولة |\n\n## قيم Enum\n| الحقل | القيم |\n|---|---|\n| `account_type` | `customer`, `merchant` |\n| `platform` | `android`, `ios` |\n| `purpose` (OTP) | `register`, `login` |\n| `user.status` | `active`, `suspended` |\n| حالة الطلب `status` | `receiving_offers`, `offers_received`, `awaiting_selection`, `expired`, `selected`, `cancellation_pending`, `completed`, `cancelled` |\n| نوع الحقل الديناميكي `type` | `text`, `textarea`, `number`, `select`, `multi_select`, `checkbox`, `date` |\n| `verification_status` | `not_verified`, `pending_review`, `verified`, `rejected`, `additional_info_required` |\n| `sort` (طلبات التاجر) | `newest`, `deadline` |\n\n## ملاحظات عامة\n- **رقم الهاتف:** تُقبل صيغ متعددة (`09…`، `+963…`، `00963…`)، والخادم يحوّلها إلى `+9639XXXXXXXX`.\n- **الملفات:** الطلبات التي تحمل ملفاً ترسل `multipart/form-data`. لطرق PUT/PATCH أرسل `POST` مع الحقل `_method`.\n- **التواريخ:** بصيغة ISO-8601 بتوقيت UTC، مثل `2026-12-28T22:41:56+00:00`.\n- **العملة:** المنصة تعمل بالليرة السورية الجديدة فقط (`GET /settings` ← `currency`).\n- **حدود الطلبات:** 5 طلبات OTP بالدقيقة لكل رقم، و60 طلباً بالدقيقة للكتالوج، و10 طلبات إنشاء بالدقيقة.\n\n## حسابات تجريبية (سيرفر الاختبار)\nتُنشأ بالأمر `php artisan db:seed --class=DemoSeeder`. ادخل بأي رقم عبر **Login** ثم **Confirm Login**، والكود يصل في `debug_otp_code`.\n\n| account_type | الهاتف | الحالة |\n|---|---|---|\n| `customer` | `0990000001` | سارة: طلبات مفتوحة ومنتهية دون عروض وملغاة |\n| `customer` | `0990000002` | محمد: طلبات مفتوحة (نقل أثاث، دهان، كهرباء) |\n| `customer` | `0990000009` | حساب معطل، يرجع `403 account_suspended` |\n| `merchant` | `0990000011` | تاجر موثق بملف مكتمل (تكييف وتبريد، كهرباء) |\n| `merchant` | `0990000012` | تاجر غير موثق بملف مكتمل (نقل أثاث) |\n| `merchant` | `0990000013` | تاجر جديد بدون ملف تجاري (`is_completed = false`) |\n\nالبيانات تتضمن حقولاً ديناميكية من كل الأنواع في تصنيفات: تكييف وتبريد، وسباكة، ونقل أثاث، ودهان. حقل «المحافظة المقصودة» يظهر فقط مع نوع الخدمة «نقل أثاث بين المحافظات».\n\n## الاستخدام في Postman\n1. عدّل المتغير `base_url` إن لزم.\n2. نفّذ **Register** ثم **Confirm Registration**. على سيرفر الاختبار يُملأ `otp_code` تلقائياً من `debug_otp_code`، ومحلياً يُكتب الكود في `storage/logs/laravel.log`.\n3. يُحفظ الـ token تلقائياً في `access_token` و`customer_token` أو `merchant_token`. للتاجر كرّر الخطوات مع `account_type = merchant`.\n\n> قيد التطوير (M2/M3): العروض، والمحفظة والنقاط، وشحن الرصيد، والتوثيق، واختيار العرض، والإشعارات.\n",
+    "description": "# Munaqasa — Mobile API\n\nواجهات API لتطبيقَي **العميل** و**التاجر** في منصة مناقصة (Reverse Bidding).\n\n## البيئة\n- `base_url`: عنوان الـ API ومعه `/api`. محلياً: `http://localhost:8000/api`.\n- كل طلب يجب أن يحمل `Accept: application/json`.\n- النقاط المحمية تحتاج `Authorization: Bearer <token>`.\n\n## تدفق الدخول (OTP)\n1. **Register** أو **Login** يرسل كود OTP من 4 أرقام إلى الهاتف. الكود صالح 4 دقائق، وإعادة الإرسال متاحة بعد 60 ثانية.\n2. **Confirm Registration** أو **Confirm Login** يُرجع `access_token`.\n3. أرسل `fcm_token` و`platform` عند التأكيد لتفعيل الإشعارات على الجهاز.\n\n> **سيرفر الاختبار:** عند تفعيل `OTP_EXPOSE_CODE=true`، تُرجع نقاط Register وLogin وResend الكود في `data.debug_otp_code`، فلا حاجة لانتظار رسالة SMS. يُعطَّل هذا الخيار قبل الإطلاق، ولا يجوز أن يعتمد عليه التطبيق في الإنتاج.\n\n`account_type` يحدد التطبيق: `customer` أو `merchant`. token العميل لا يعمل على نقاط التاجر والعكس (403). يمكن لنفس الرقم امتلاك حسابين منفصلين.\n\n## شكل الاستجابة الموحد\n```json\n{ \"status\": \"success\", \"message\": \"رسالة للعرض\", \"data\": {} }\n```\n```json\n{ \"status\": \"error\", \"message\": \"رسالة للعرض\", \"errors\": { \"code\": \"machine_readable_code\" } }\n```\n- `message` باللغة العربية وجاهزة للعرض للمستخدم.\n- في أخطاء التحقق (422) يحتوي `errors` على مصفوفة رسائل لكل حقل، و`message` هي أول رسالة.\n- في أخطاء منطق العمل يحتوي `errors.code` على رمز ثابت تبني عليه منطق التطبيق.\n\n## القوائم (Pagination)\n```json\n\"meta\": { \"current_page\": 1, \"per_page\": 15, \"total\": 42, \"last_page\": 3 }\n```\n\n## رموز الأخطاء الثابتة\n| HTTP | `errors.code` | المعنى | ما يفعله التطبيق |\n|---|---|---|---|\n| 401 | `unauthenticated` | token غير صالح | الانتقال إلى شاشة الدخول |\n| 403 | `account_suspended` | الحساب معطل | تسجيل الخروج وعرض الرسالة |\n| 404 | `not_found` | العنصر غير موجود | — |\n| 404 | `account_not_found` | الرقم غير مسجل | التوجيه إلى التسجيل |\n| 409 | `phone_already_registered` | الرقم مسجل | التوجيه إلى الدخول |\n| 409 | `already_verified` | الحساب مفعل | التوجيه إلى الدخول |\n| 422 | `otp_invalid` | كود خاطئ (`remaining_attempts`) | — |\n| 422 | `otp_expired` | كود منتهٍ | طلب كود جديد |\n| 429 | `otp_attempts_exceeded` | تجاوز المحاولات | طلب كود جديد |\n| 429 | `otp_cooldown` | انتظر `retry_after` ثانية | عداد تنازلي |\n| 409 | `insufficient_balance` | الرصيد لا يكفي (`balance`, `required`) | عرض زر شحن الرصيد |\n| 409 | `profile_not_completed` | الملف التجاري غير مكتمل | التوجيه إلى استكمال الملف |\n| 409 | `request_not_accepting_offers` | انتهت مدة استقبال العروض | تحديث شاشة الطلب |\n| 409 | `offer_already_submitted` | يوجد عرض في الدورة الحالية | فتح العرض للتعديل |\n| 409 | `offer_not_editable` | العرض لم يعد قابلاً للتعديل (`offer_status`) | تحديث شاشة العرض |\n| 409 | `own_request` | الطلب من حساب العميل بنفس الرقم | — |\n| 409 | `too_many_pending_top_ups` | 3 طلبات شحن قيد المراجعة | — |\n| 409 | `verification_pending` / `already_verified` | طلب توثيق قيد المراجعة / موثق | — |\n| 429 | `too_many_requests` | حد الطلبات (`retry_after`) | إعادة المحاولة لاحقاً |\n| 503 | `otp_delivery_failed` | فشل إرسال الرسالة | إعادة المحاولة |\n\n## قيم Enum\n| الحقل | القيم |\n|---|---|\n| `account_type` | `customer`, `merchant` |\n| `platform` | `android`, `ios` |\n| `purpose` (OTP) | `register`, `login` |\n| `user.status` | `active`, `suspended` |\n| حالة الطلب `status` | `receiving_offers`, `offers_received`, `awaiting_selection`, `expired`, `selected`, `cancellation_pending`, `completed`, `cancelled` |\n| نوع الحقل الديناميكي `type` | `text`, `textarea`, `number`, `select`, `multi_select`, `checkbox`, `date` |\n| `verification_status` | `not_verified`, `pending_review`, `verified`, `rejected`, `additional_info_required` |\n| `sort` (طلبات التاجر) | `newest`, `deadline` |\n| حالة العرض `offer.status` | `pending`, `selected`, `not_selected`, `expired`, `withdrawn`, `selection_cancelled` |\n| `sort` (عروض الطلب للعميل) | `newest`, `lowest_price`, `highest_price`, `fastest`, `top_rated` |\n| نوع حركة المحفظة `type` | `top_up`, `offer_fee`, `selection_fee`, `selection_fee_refund`, `admin_credit`, `admin_debit` |\n| `direction` | `credit`, `debit` |\n| حالة طلب الشحن | `pending_review`, `approved`, `rejected` |\n| حالة طلب التوثيق | `pending_review`, `approved`, `rejected`, `additional_info_required` |\n\n## ملاحظات عامة\n- **رقم الهاتف:** تُقبل صيغ متعددة (`09…`، `+963…`، `00963…`)، والخادم يحوّلها إلى `+9639XXXXXXXX`.\n- **الملفات:** الطلبات التي تحمل ملفاً ترسل `multipart/form-data`. لطرق PUT/PATCH أرسل `POST` مع الحقل `_method`.\n- **التواريخ:** بصيغة ISO-8601 بتوقيت UTC، مثل `2026-12-28T22:41:56+00:00`.\n- **العملة:** المنصة تعمل بالليرة السورية الجديدة فقط (`GET /settings` ← `currency`). كل `amount` في العروض و`amount_paid` في الشحن بهذه العملة.\n- **النقاط:** رصيد التاجر بالنقاط (أعداد صحيحة). تُخصم رسوم التقديم عند تقديم العرض، وتظهر قيمتها في تفاصيل الطلب ضمن `offer_fee_points`.\n- **الدورات (`cycle`):** عند إعادة فتح طلب تبدأ دورة جديدة، وتصبح عروض الدورة السابقة `expired`، ويمكن للتاجر التقديم من جديد.\n- **حدود الطلبات:** 5 طلبات OTP بالدقيقة لكل رقم، و60 طلباً بالدقيقة للكتالوج، و10 طلبات إنشاء بالدقيقة، و20 عرضاً بالدقيقة، و5 طلبات شحن أو توثيق بالدقيقة.\n\n## حسابات تجريبية (سيرفر الاختبار)\nتُنشأ بالأمر `php artisan db:seed --class=DemoSeeder`. ادخل بأي رقم عبر **Login** ثم **Confirm Login**، والكود يصل في `debug_otp_code`.\n\n| account_type | الهاتف | الحالة |\n|---|---|---|\n| `customer` | `0990000001` | سارة: طلبات مفتوحة ومنتهية دون عروض وملغاة، وطلب المكيفات عليه عرض |\n| `customer` | `0990000002` | محمد: طلبات مفتوحة (نقل أثاث، دهان، كهرباء)، وطلب نقل الأثاث عليه عرض |\n| `customer` | `0990000009` | حساب معطل، يرجع `403 account_suspended` |\n| `merchant` | `0990000011` | تاجر موثق (تكييف وتبريد، كهرباء)، رصيده 98 نقطة وله عرض على طلب المكيفات |\n| `merchant` | `0990000012` | تاجر غير موثق (نقل أثاث)، رصيده 20 نقطة، له عرض وطلب شحن قيد المراجعة |\n| `merchant` | `0990000013` | تاجر جديد بدون ملف تجاري (`is_completed = false`) |\n\nرسوم تقديم العرض في «تكييف وتبريد» نقطتان، وباقي التصنيفات تتبع الرسوم الافتراضية (0 ما لم تغيّرها الإدارة).\n\nالبيانات تتضمن حقولاً ديناميكية من كل الأنواع في تصنيفات: تكييف وتبريد، وسباكة، ونقل أثاث، ودهان. حقل «المحافظة المقصودة» يظهر فقط مع نوع الخدمة «نقل أثاث بين المحافظات».\n\n## الاستخدام في Postman\n1. عدّل المتغير `base_url` إن لزم.\n2. نفّذ **Register** ثم **Confirm Registration**. على سيرفر الاختبار يُملأ `otp_code` تلقائياً من `debug_otp_code`، ومحلياً يُكتب الكود في `storage/logs/laravel.log`.\n3. يُحفظ الـ token تلقائياً في `access_token` و`customer_token` أو `merchant_token`. للتاجر كرّر الخطوات مع `account_type = merchant`.\n\n> قيد التطوير (M3): اختيار العرض ورسوم الاختيار، وطلبات الإلغاء، وكشف بيانات التواصل، والتقييمات، والإشعارات.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -374,7 +374,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تفعيل الحساب بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-31T22:51:19+00:00\",\n            \"created_at\": \"2026-12-31T22:51:19+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تفعيل الحساب بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-31T23:53:31+00:00\",\n            \"created_at\": \"2026-12-31T23:53:31+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
             },
             {
               "name": "422 — كود خاطئ",
@@ -577,7 +577,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال كود التحقق\",\n    \"data\": {\n        \"otp_required\": true,\n        \"expires_in\": 240,\n        \"resend_after\": 60,\n        \"debug_otp_code\": \"6073\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال كود التحقق\",\n    \"data\": {\n        \"otp_required\": true,\n        \"expires_in\": 240,\n        \"resend_after\": 60,\n        \"debug_otp_code\": \"6461\"\n    }\n}"
             },
             {
               "name": "404 — الرقم غير مسجل",
@@ -673,7 +673,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"error\",\n    \"message\": \"محاولات كثيرة، يرجى المحاولة بعد قليل\",\n    \"errors\": {\n        \"code\": \"too_many_requests\",\n        \"retry_after\": 60\n    }\n}"
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"محاولات كثيرة، يرجى المحاولة بعد قليل\",\n    \"errors\": {\n        \"code\": \"too_many_requests\",\n        \"retry_after\": 59\n    }\n}"
             }
           ]
         },
@@ -780,7 +780,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تسجيل الدخول بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-31T22:51:19+00:00\",\n            \"created_at\": \"2026-12-31T22:51:19+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تسجيل الدخول بنجاح\",\n    \"data\": {\n        \"account_type\": \"customer\",\n        \"user\": {\n            \"id\": 1,\n            \"account_type\": \"customer\",\n            \"name\": \"أحمد محمد\",\n            \"phone\": \"+963991234567\",\n            \"is_phone_verified\": true,\n            \"status\": \"active\",\n            \"avatar_url\": null,\n            \"terms_accepted_at\": \"2026-12-31T23:53:31+00:00\",\n            \"created_at\": \"2026-12-31T23:53:31+00:00\"\n        },\n        \"access_token\": \"1|Xk9pQm2rT7vYb4nW8cLz3sHd6fJg1aEu5oRi0tKy\",\n        \"token_type\": \"Bearer\"\n    }\n}"
             }
           ]
         },
@@ -1026,7 +1026,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب بيانات الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": null,\n        \"terms_accepted_at\": \"2026-12-31T22:51:19+00:00\",\n        \"created_at\": \"2026-12-31T22:51:19+00:00\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب بيانات الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": null,\n        \"terms_accepted_at\": \"2026-12-31T23:53:31+00:00\",\n        \"created_at\": \"2026-12-31T23:53:31+00:00\"\n    }\n}"
             },
             {
               "name": "401 — غير مسجل دخول",
@@ -1225,7 +1225,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تحديث الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد العلي\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": \"http://localhost:8000/storage/avatars/LIZCMGjHTnzF3oFb0HJEbt4an9kH4NZK81xFjC36.jpg\",\n        \"terms_accepted_at\": \"2026-12-31T22:51:19+00:00\",\n        \"created_at\": \"2026-12-31T22:51:19+00:00\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تحديث الملف الشخصي بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"account_type\": \"customer\",\n        \"name\": \"أحمد محمد العلي\",\n        \"phone\": \"+963991234567\",\n        \"is_phone_verified\": true,\n        \"status\": \"active\",\n        \"avatar_url\": \"http://localhost:8000/storage/avatars/oa71iKJDL7gLpYCxIfC02WBEgKB9TYroUrriLkpX.jpg\",\n        \"terms_accepted_at\": \"2026-12-31T23:53:31+00:00\",\n        \"created_at\": \"2026-12-31T23:53:31+00:00\"\n    }\n}"
             }
           ]
         },
@@ -2083,7 +2083,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب الإعدادات بنجاح\",\n    \"data\": {\n        \"support.phone\": null,\n        \"support.whatsapp\": null,\n        \"support.email\": null,\n        \"requests.max_attachments\": 5,\n        \"currency\": {\n            \"code\": \"SYP\",\n            \"name\": \"ليرة سورية جديدة\",\n            \"symbol\": \"ل.س\"\n        }\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب الإعدادات بنجاح\",\n    \"data\": {\n        \"support.phone\": null,\n        \"support.whatsapp\": null,\n        \"support.email\": null,\n        \"top_up.shamcash_account\": null,\n        \"top_up.instructions\": null,\n        \"requests.max_attachments\": 5,\n        \"currency\": {\n            \"code\": \"SYP\",\n            \"name\": \"ليرة سورية جديدة\",\n            \"symbol\": \"ل.س\"\n        }\n    }\n}"
             }
           ]
         }
@@ -2364,7 +2364,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم نشر الطلب بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-31T22:51:19+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T22:51:19+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/epoTCtWuaRMH0mY82SaVBYYm20tp8VWjBQFVIcl8.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/xB81ovblOM5ddHRrfjC9KLZ3sKDJyIJkngLuOoMR.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T22:51:19+00:00\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم نشر الطلب بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-31T23:53:32+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/YBcDldRbsycMTEfoanu8tLIuNSTF909Kerfs5FgT.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/JE2tL6cFIbY9i3EIPCEoeh867uV1U7kJBu3tWiUx.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T23:53:32+00:00\"\n    }\n}"
             },
             {
               "name": "422 — أخطاء في النموذج",
@@ -2614,7 +2614,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n            \"latitude\": \"33.5138000\",\n            \"longitude\": \"36.2765000\",\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-31T22:51:19+00:00\",\n            \"offers_deadline_at\": \"2027-01-02T22:51:19+00:00\",\n            \"remaining_seconds\": 172799,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/epoTCtWuaRMH0mY82SaVBYYm20tp8VWjBQFVIcl8.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/xB81ovblOM5ddHRrfjC9KLZ3sKDJyIJkngLuOoMR.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-31T22:51:19+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n            \"latitude\": \"33.5138000\",\n            \"longitude\": \"36.2765000\",\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-31T23:53:32+00:00\",\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\",\n            \"remaining_seconds\": 172799,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/YBcDldRbsycMTEfoanu8tLIuNSTF909Kerfs5FgT.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/JE2tL6cFIbY9i3EIPCEoeh867uV1U7kJBu3tWiUx.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-31T23:53:32+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
             }
           ]
         },
@@ -2691,7 +2691,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-31T22:51:19+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T22:51:19+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/epoTCtWuaRMH0mY82SaVBYYm20tp8VWjBQFVIcl8.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/xB81ovblOM5ddHRrfjC9KLZ3sKDJyIJkngLuOoMR.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T22:51:19+00:00\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"address_details\": \"شارع بغداد، بناء 12، الطابق الثالث\",\n        \"latitude\": \"33.5138000\",\n        \"longitude\": \"36.2765000\",\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-31T23:53:32+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\",\n        \"remaining_seconds\": 172799,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/YBcDldRbsycMTEfoanu8tLIuNSTF909Kerfs5FgT.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/JE2tL6cFIbY9i3EIPCEoeh867uV1U7kJBu3tWiUx.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T23:53:32+00:00\"\n    }\n}"
             },
             {
               "name": "404 — الطلب غير موجود",
@@ -2713,6 +2713,237 @@
                     "customer",
                     "requests",
                     "{{request_id}}"
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"العنصر المطلوب غير موجود\",\n    \"errors\": {\n        \"code\": \"not_found\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Request Offers — عروض الطلب",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer/requests/{{request_id}}/offers?sort=lowest_price",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer",
+                "requests",
+                "{{request_id}}",
+                "offers"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "lowest_price",
+                  "description": "newest | lowest_price | highest_price | fastest | top_rated",
+                  "disabled": false
+                },
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "description": "فلترة بالحالة",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "20",
+                  "description": "1-100",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "العروض المقدمة على طلب يملكه العميل في **الدورة الحالية** (`cycle`) فقط، مع pagination. العروض المسحوبة لا تظهر.\n\nلا تظهر بيانات تواصل التاجر (الهاتف، واتساب، العنوان) قبل اختيار العرض، ويظهر بدلاً منها **كرت النشاط التجاري**: الاسم التجاري، والشعار، والتوثيق، والتقييم، والمدينة والمنطقة.\n\n| Query | الوصف |\n|---|---|\n| `sort` | `newest` (الافتراضي) أو `lowest_price` أو `highest_price` أو `fastest` (أقل مدة تنفيذ) أو `top_rated` |\n| `status` | فلترة بحالة العرض (اختياري) |\n| `page` / `per_page` | `per_page` من 1 إلى 100، والافتراضي 20 |\n\n`amount` مبلغ بالليرة السورية الجديدة (`currency = SYP`)، و`execution_days` مدة التنفيذ بالأيام.\n\n### حالات العرض\n| status | status_label | المعنى |\n|---|---|---|\n| `pending` | بانتظار قرار العميل | يمكن تعديله أو سحبه ما دام الطلب يستقبل العروض |\n| `selected` | تم اختيار العرض | (M3) |\n| `not_selected` | لم يتم اختيار العرض | اختار العميل عرضاً آخر (M3) |\n| `expired` | منتهي | أُعيد فتح الطلب بدورة جديدة أو أُلغي الطلب، ولا يمكن اختياره |\n| `withdrawn` | مسحوب | سحبه التاجر، ولا يظهر للعميل |\n| `selection_cancelled` | أُلغي الاختيار | بعد موافقة الإدارة على إلغاء الاختيار (M3) |\n"
+          },
+          "response": [
+            {
+              "name": "200 — العروض مرتبة بالأقل سعراً",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/requests/{{request_id}}/offers?sort=lowest_price",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "requests",
+                    "{{request_id}}",
+                    "offers"
+                  ],
+                  "query": [
+                    {
+                      "key": "sort",
+                      "value": "lowest_price",
+                      "description": "newest | lowest_price | highest_price | fastest | top_rated",
+                      "disabled": false
+                    },
+                    {
+                      "key": "status",
+                      "value": "pending",
+                      "description": "فلترة بالحالة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "20",
+                      "description": "1-100",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 2,\n            \"service_request_id\": 1,\n            \"status\": \"pending\",\n            \"status_label\": \"بانتظار قرار العميل\",\n            \"amount\": \"290000.00\",\n            \"currency\": \"SYP\",\n            \"execution_days\": 3,\n            \"description\": \"تنظيف وتعبئة غاز للمكيفين مع فحص اللوحة الإلكترونية.\",\n            \"terms\": null,\n            \"cycle\": 1,\n            \"attachments\": [],\n            \"merchant\": {\n                \"id\": 4,\n                \"business_name\": \"ورشة الأمل للتبريد\",\n                \"business_type\": \"صيانة\",\n                \"logo_url\": null,\n                \"verification_status\": \"not_verified\",\n                \"is_verified\": false,\n                \"rating_avg\": 0,\n                \"ratings_count\": 0,\n                \"city\": {\n                    \"id\": 1,\n                    \"name\": \"دمشق\"\n                },\n                \"area\": {\n                    \"id\": 1,\n                    \"name\": \"المزة\"\n                },\n                \"member_since\": \"2026-12-31\"\n            },\n            \"created_at\": \"2026-12-31T23:53:35+00:00\",\n            \"updated_at\": \"2026-12-31T23:53:35+00:00\"\n        },\n        {\n            \"id\": 1,\n            \"service_request_id\": 1,\n            \"status\": \"pending\",\n            \"status_label\": \"بانتظار قرار العميل\",\n            \"amount\": \"320000.00\",\n            \"currency\": \"SYP\",\n            \"execution_days\": 1,\n            \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n            \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n            \"cycle\": 1,\n            \"attachments\": [\n                {\n                    \"id\": 4,\n                    \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"merchant\": {\n                \"id\": 2,\n                \"business_name\": \"مؤسسة النسيم للتكييف\",\n                \"business_type\": \"صيانة وتركيب\",\n                \"logo_url\": \"http://localhost:8000/storage/merchant-logos/jIutbNwELFSBJXsMTJtfumrjI74YsUtA2qWZDikN.png\",\n                \"verification_status\": \"not_verified\",\n                \"is_verified\": false,\n                \"rating_avg\": 0,\n                \"ratings_count\": 0,\n                \"city\": {\n                    \"id\": 1,\n                    \"name\": \"دمشق\"\n                },\n                \"area\": {\n                    \"id\": 1,\n                    \"name\": \"المزة\"\n                },\n                \"member_since\": \"2026-12-31\"\n            },\n            \"created_at\": \"2026-12-31T23:53:34+00:00\",\n            \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 20,\n        \"total\": 2,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Offer Details — تفاصيل العرض",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer/offers/{{offer_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer",
+                "offers",
+                "{{offer_id}}"
+              ]
+            },
+            "description": "تفاصيل عرض على أحد طلبات العميل: السعر، ومدة التنفيذ، والوصف، والشروط، والمرفقات، وكرت التاجر، وملخص الطلب.\n\nعرض على طلب عميل آخر، أو عرض مسحوب، يُرجع `404`."
+          },
+          "response": [
+            {
+              "name": "200 — تفاصيل العرض",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/offers/{{offer_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "offers",
+                    "{{offer_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"service_request_id\": 1,\n        \"status\": \"pending\",\n        \"status_label\": \"بانتظار قرار العميل\",\n        \"amount\": \"320000.00\",\n        \"currency\": \"SYP\",\n        \"execution_days\": 1,\n        \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n        \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n        \"cycle\": 1,\n        \"attachments\": [\n            {\n                \"id\": 4,\n                \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"merchant\": {\n            \"id\": 2,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/jIutbNwELFSBJXsMTJtfumrjI74YsUtA2qWZDikN.png\",\n            \"verification_status\": \"not_verified\",\n            \"is_verified\": false,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"member_since\": \"2026-12-31\"\n        },\n        \"service_request\": {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"status\": \"offers_received\",\n            \"status_label\": \"وصلت عروض\",\n            \"cycle\": 1,\n            \"category\": null,\n            \"city\": null,\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n        },\n        \"created_at\": \"2026-12-31T23:53:34+00:00\",\n        \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            },
+            {
+              "name": "404 — العرض غير موجود",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/customer/offers/{{offer_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "offers",
+                    "{{offer_id}}"
                   ]
                 }
               },
@@ -2817,7 +3048,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/Iz6eOcMoeUiBB9oaHrKdKs0AverU910GGXU5CBZ2.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/jIutbNwELFSBJXsMTJtfumrjI74YsUtA2qWZDikN.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
             },
             {
               "name": "200 — لم يُستكمل الملف بعد",
@@ -3080,7 +3311,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم حفظ الملف التجاري بنجاح\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/Iz6eOcMoeUiBB9oaHrKdKs0AverU910GGXU5CBZ2.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم حفظ الملف التجاري بنجاح\",\n    \"data\": {\n        \"is_completed\": true,\n        \"profile\": {\n            \"id\": 1,\n            \"business_name\": \"مؤسسة النسيم للتكييف\",\n            \"owner_name\": \"خالد يوسف\",\n            \"business_type\": \"صيانة وتركيب\",\n            \"description\": \"صيانة وتركيب جميع أنواع المكيفات مع كفالة على العمل.\",\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"address\": \"المزة، شارع الفيلات الغربية\",\n            \"contact_phone\": \"+963944556677\",\n            \"whatsapp\": \"+963944556677\",\n            \"logo_url\": \"http://localhost:8000/storage/merchant-logos/jIutbNwELFSBJXsMTJtfumrjI74YsUtA2qWZDikN.png\",\n            \"verification_status\": \"not_verified\",\n            \"verification_status_label\": \"غير موثق\",\n            \"verified_at\": null,\n            \"rating_avg\": 0,\n            \"ratings_count\": 0,\n            \"categories\": [\n                {\n                    \"id\": 4,\n                    \"parent_id\": 1,\n                    \"name\": \"تكييف وتبريد\",\n                    \"description\": null,\n                    \"icon_url\": null,\n                    \"sort_order\": 2\n                }\n            ]\n        }\n    }\n}"
             },
             {
               "name": "422 — أخطاء في الحقول",
@@ -3378,7 +3609,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-31T22:51:19+00:00\",\n            \"offers_deadline_at\": \"2027-01-02T22:51:19+00:00\",\n            \"remaining_seconds\": 172798,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/epoTCtWuaRMH0mY82SaVBYYm20tp8VWjBQFVIcl8.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/xB81ovblOM5ddHRrfjC9KLZ3sKDJyIJkngLuOoMR.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-31T22:51:19+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n            \"status\": \"receiving_offers\",\n            \"status_label\": \"بانتظار العروض\",\n            \"is_urgent\": true,\n            \"main_category\": {\n                \"id\": 1,\n                \"name\": \"صيانة منزلية\"\n            },\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"service_type\": {\n                \"id\": 8,\n                \"name\": \"صيانة مكيف\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"area\": {\n                \"id\": 1,\n                \"name\": \"المزة\"\n            },\n            \"offer_duration_hours\": 48,\n            \"offers_count\": 0,\n            \"published_at\": \"2026-12-31T23:53:32+00:00\",\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\",\n            \"remaining_seconds\": 172798,\n            \"images\": [\n                {\n                    \"id\": 1,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/YBcDldRbsycMTEfoanu8tLIuNSTF909Kerfs5FgT.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                },\n                {\n                    \"id\": 2,\n                    \"url\": \"http://localhost:8000/storage/service-requests/1/JE2tL6cFIbY9i3EIPCEoeh867uV1U7kJBu3tWiUx.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"created_at\": \"2026-12-31T23:53:32+00:00\",\n            \"offer_fee_points\": 0,\n            \"my_offer\": null\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
             }
           ]
         },
@@ -3455,7 +3686,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"receiving_offers\",\n        \"status_label\": \"بانتظار العروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 0,\n        \"published_at\": \"2026-12-31T22:51:19+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T22:51:19+00:00\",\n        \"remaining_seconds\": 172798,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/epoTCtWuaRMH0mY82SaVBYYm20tp8VWjBQFVIcl8.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/xB81ovblOM5ddHRrfjC9KLZ3sKDJyIJkngLuOoMR.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T22:51:19+00:00\"\n    }\n}"
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"REQ-000001\",\n        \"title\": \"صيانة مكيفين سبليت\",\n        \"description\": \"المكيفات لا تبرد بشكل جيد وتحتاج تنظيف وتعبئة غاز.\",\n        \"status\": \"offers_received\",\n        \"status_label\": \"وصلت عروض\",\n        \"is_urgent\": true,\n        \"main_category\": {\n            \"id\": 1,\n            \"name\": \"صيانة منزلية\"\n        },\n        \"category\": {\n            \"id\": 4,\n            \"name\": \"تكييف وتبريد\"\n        },\n        \"service_type\": {\n            \"id\": 8,\n            \"name\": \"صيانة مكيف\"\n        },\n        \"city\": {\n            \"id\": 1,\n            \"name\": \"دمشق\"\n        },\n        \"area\": {\n            \"id\": 1,\n            \"name\": \"المزة\"\n        },\n        \"offer_duration_hours\": 48,\n        \"offers_count\": 1,\n        \"published_at\": \"2026-12-31T23:53:32+00:00\",\n        \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\",\n        \"remaining_seconds\": 172796,\n        \"images\": [\n            {\n                \"id\": 1,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/YBcDldRbsycMTEfoanu8tLIuNSTF909Kerfs5FgT.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            },\n            {\n                \"id\": 2,\n                \"url\": \"http://localhost:8000/storage/service-requests/1/JE2tL6cFIbY9i3EIPCEoeh867uV1U7kJBu3tWiUx.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"answers\": [\n            {\n                \"key\": \"units_count\",\n                \"label\": \"عدد الأجهزة\",\n                \"value\": 2\n            },\n            {\n                \"key\": \"preferred_time\",\n                \"label\": \"الوقت المفضل للزيارة\",\n                \"value\": \"مساءً\"\n            },\n            {\n                \"key\": \"has_warranty\",\n                \"label\": \"هل الجهاز ضمن الكفالة؟\",\n                \"value\": false\n            }\n        ],\n        \"created_at\": \"2026-12-31T23:53:32+00:00\",\n        \"offer_fee_points\": 2,\n        \"my_offer\": {\n            \"id\": 1,\n            \"status\": \"pending\",\n            \"amount\": \"320000.00\"\n        }\n    }\n}"
             },
             {
               "name": "403 — token من تطبيق آخر",
@@ -3491,6 +3722,1701 @@
               ],
               "cookie": [],
               "body": "{\n    \"status\": \"error\",\n    \"message\": \"ليس لديك صلاحية لتنفيذ هذا الإجراء\"\n}"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{merchant_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "6. Merchant — Offers",
+      "description": "تقديم العروض ومتابعتها. تحتاج `{{merchant_token}}`.\n\n**التدفق:** تفاصيل الطلب (`offer_fee_points` و`my_offer`) ← تقديم العرض ← المتابعة في **عروضي**. إذا كان `my_offer` غير `null` اعرض زر **تعديل العرض** بدلاً من **تقديم عرض**.",
+      "item": [
+        {
+          "name": "Submit Offer — تقديم عرض",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.id) { pm.collectionVariables.set('offer_id', json.data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/requests/{{request_id}}/offers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "requests",
+                "{{request_id}}",
+                "offers"
+              ]
+            },
+            "description": "تقديم عرض سعر على طلب مفتوح.\n\n- عرض واحد لكل تاجر على الطلب في كل دورة. بعد إعادة فتح الطلب (دورة جديدة) يمكن التقديم من جديد.\n- تُخصم **رسوم التقديم** (`offer_fee_points` في تفاصيل الطلب) من رصيد النقاط فوراً، ولا تُسترد عند سحب العرض.\n- إذا لم يكفِ الرصيد يُرفض العرض بـ `insufficient_balance` ولا يُخصم شيء.\n\n### Body (multipart/form-data أو JSON بدون مرفقات)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `amount` | number | نعم | السعر بالليرة السورية الجديدة، من 1 حتى رقمين عشريين |\n| `execution_days` | integer | نعم | مدة التنفيذ بالأيام، من 0 إلى 365 |\n| `description` | string | نعم | من 10 إلى 3000 حرف |\n| `terms` | string | لا | الشروط، حتى 2000 حرف |\n| `attachments[]` | file[] | لا | حتى 5 ملفات jpg أو png أو webp أو pdf، حتى 5MB للملف |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 409 | `insufficient_balance` | الرصيد لا يكفي لرسوم التقديم، ويوجد `balance` و`required`. اعرض زر **شحن الرصيد** |\n| 409 | `profile_not_completed` | التاجر لم يُكمل ملفه التجاري |\n| 409 | `request_not_accepting_offers` | انتهت المدة أو أُغلق الطلب |\n| 409 | `offer_already_submitted` | قدّم التاجر عرضاً في الدورة الحالية؛ يمكنه تعديله بدلاً من ذلك |\n| 409 | `own_request` | الطلب منشور من حساب عميل بنفس رقم التاجر |\n| 404 | `not_found` | الطلب غير موجود أو مخفي |\n| 422 | — | أخطاء في الحقول |",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "amount",
+                  "description": "السعر (ل.س)",
+                  "type": "text",
+                  "value": "350000"
+                },
+                {
+                  "key": "execution_days",
+                  "description": "مدة التنفيذ بالأيام",
+                  "type": "text",
+                  "value": "2"
+                },
+                {
+                  "key": "description",
+                  "description": "وصف العرض",
+                  "type": "text",
+                  "value": "تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل."
+                },
+                {
+                  "key": "terms",
+                  "description": "الشروط (اختياري)",
+                  "type": "text",
+                  "value": "قطع التبديل إن وجدت على حساب العميل بعد موافقته."
+                },
+                {
+                  "key": "attachments[]",
+                  "description": "مرفق (اختياري)",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "201 — تم تقديم العرض",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}/offers",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}",
+                    "offers"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount",
+                      "description": "السعر (ل.س)",
+                      "type": "text",
+                      "value": "350000"
+                    },
+                    {
+                      "key": "execution_days",
+                      "description": "مدة التنفيذ بالأيام",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف العرض",
+                      "type": "text",
+                      "value": "تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل."
+                    },
+                    {
+                      "key": "terms",
+                      "description": "الشروط (اختياري)",
+                      "type": "text",
+                      "value": "قطع التبديل إن وجدت على حساب العميل بعد موافقته."
+                    },
+                    {
+                      "key": "attachments[]",
+                      "description": "مرفق (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تقديم العرض بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"service_request_id\": 1,\n        \"status\": \"pending\",\n        \"status_label\": \"بانتظار قرار العميل\",\n        \"amount\": \"350000.00\",\n        \"currency\": \"SYP\",\n        \"execution_days\": 2,\n        \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n        \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n        \"cycle\": 1,\n        \"attachments\": [\n            {\n                \"id\": 4,\n                \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"service_request\": {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"status\": \"offers_received\",\n            \"status_label\": \"وصلت عروض\",\n            \"cycle\": 1,\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n        },\n        \"fee_points\": 2,\n        \"withdrawn_at\": null,\n        \"created_at\": \"2026-12-31T23:53:34+00:00\",\n        \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            },
+            {
+              "name": "409 — الرصيد غير كافٍ",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}/offers",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}",
+                    "offers"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount",
+                      "description": "السعر (ل.س)",
+                      "type": "text",
+                      "value": "350000"
+                    },
+                    {
+                      "key": "execution_days",
+                      "description": "مدة التنفيذ بالأيام",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف العرض",
+                      "type": "text",
+                      "value": "تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل."
+                    },
+                    {
+                      "key": "terms",
+                      "description": "الشروط (اختياري)",
+                      "type": "text",
+                      "value": "قطع التبديل إن وجدت على حساب العميل بعد موافقته."
+                    },
+                    {
+                      "key": "attachments[]",
+                      "description": "مرفق (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"رصيد النقاط غير كافٍ لإتمام العملية، يرجى شحن الرصيد\",\n    \"errors\": {\n        \"code\": \"insufficient_balance\",\n        \"balance\": 0,\n        \"required\": 2\n    }\n}"
+            },
+            {
+              "name": "409 — قدّمت عرضاً مسبقاً",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}/offers",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}",
+                    "offers"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount",
+                      "description": "السعر (ل.س)",
+                      "type": "text",
+                      "value": "350000"
+                    },
+                    {
+                      "key": "execution_days",
+                      "description": "مدة التنفيذ بالأيام",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف العرض",
+                      "type": "text",
+                      "value": "تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل."
+                    },
+                    {
+                      "key": "terms",
+                      "description": "الشروط (اختياري)",
+                      "type": "text",
+                      "value": "قطع التبديل إن وجدت على حساب العميل بعد موافقته."
+                    },
+                    {
+                      "key": "attachments[]",
+                      "description": "مرفق (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"لقد قدمت عرضاً على هذا الطلب مسبقاً، يمكنك تعديله بدلاً من تقديم عرض جديد\",\n    \"errors\": {\n        \"code\": \"offer_already_submitted\"\n    }\n}"
+            },
+            {
+              "name": "422 — أخطاء في الحقول",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/requests/{{request_id}}/offers",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "requests",
+                    "{{request_id}}",
+                    "offers"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount",
+                      "description": "السعر (ل.س)",
+                      "type": "text",
+                      "value": "350000"
+                    },
+                    {
+                      "key": "execution_days",
+                      "description": "مدة التنفيذ بالأيام",
+                      "type": "text",
+                      "value": "2"
+                    },
+                    {
+                      "key": "description",
+                      "description": "وصف العرض",
+                      "type": "text",
+                      "value": "تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل."
+                    },
+                    {
+                      "key": "terms",
+                      "description": "الشروط (اختياري)",
+                      "type": "text",
+                      "value": "قطع التبديل إن وجدت على حساب العميل بعد موافقته."
+                    },
+                    {
+                      "key": "attachments[]",
+                      "description": "مرفق (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"حقل قيمة العرض يجب أن يحتوي على 1 رموز على الأقل.\",\n    \"errors\": {\n        \"amount\": [\n            \"حقل قيمة العرض يجب أن يحتوي على 1 رموز على الأقل.\"\n        ],\n        \"execution_days\": [\n            \"حقل مدة التنفيذ بالأيام مطلوب.\"\n        ],\n        \"description\": [\n            \"حقل وصف العرض يجب أن يحتوي على 10 رموز على الأقل.\"\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "My Offers — عروضي",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/offers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "offers"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "description": "فلترة بالحالة",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "15",
+                  "description": "1-100",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "عروض التاجر على كل الطلبات، الأحدث أولاً، مع ملخص الطلب (`service_request`) لمتابعة حالته.\n\n| Query | الوصف |\n|---|---|\n| `status` | فلترة بحالة العرض |\n| `page` / `per_page` | `per_page` من 1 إلى 100 |\n\n### حالات العرض\n| status | status_label | المعنى |\n|---|---|---|\n| `pending` | بانتظار قرار العميل | يمكن تعديله أو سحبه ما دام الطلب يستقبل العروض |\n| `selected` | تم اختيار العرض | (M3) |\n| `not_selected` | لم يتم اختيار العرض | اختار العميل عرضاً آخر (M3) |\n| `expired` | منتهي | أُعيد فتح الطلب بدورة جديدة أو أُلغي الطلب، ولا يمكن اختياره |\n| `withdrawn` | مسحوب | سحبه التاجر، ولا يظهر للعميل |\n| `selection_cancelled` | أُلغي الاختيار | بعد موافقة الإدارة على إلغاء الاختيار (M3) |\n"
+          },
+          "response": [
+            {
+              "name": "200 — عروضي",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/offers",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "offers"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "pending",
+                      "description": "فلترة بالحالة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "15",
+                      "description": "1-100",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"service_request_id\": 1,\n            \"status\": \"pending\",\n            \"status_label\": \"بانتظار قرار العميل\",\n            \"amount\": \"320000.00\",\n            \"currency\": \"SYP\",\n            \"execution_days\": 1,\n            \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n            \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n            \"cycle\": 1,\n            \"attachments\": [\n                {\n                    \"id\": 4,\n                    \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 8291\n                }\n            ],\n            \"service_request\": {\n                \"id\": 1,\n                \"reference_no\": \"REQ-000001\",\n                \"title\": \"صيانة مكيفين سبليت\",\n                \"status\": \"offers_received\",\n                \"status_label\": \"وصلت عروض\",\n                \"cycle\": 1,\n                \"category\": {\n                    \"id\": 4,\n                    \"name\": \"تكييف وتبريد\"\n                },\n                \"city\": {\n                    \"id\": 1,\n                    \"name\": \"دمشق\"\n                },\n                \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n            },\n            \"fee_points\": 2,\n            \"withdrawn_at\": null,\n            \"created_at\": \"2026-12-31T23:53:34+00:00\",\n            \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Offer Details — تفاصيل عرضي",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/offers/{{offer_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "offers",
+                "{{offer_id}}"
+              ]
+            },
+            "description": "تفاصيل أحد عروض التاجر، ومعها `fee_points` (الرسوم المخصومة) و`withdrawn_at`.\n\nعرض تاجر آخر يُرجع `404`."
+          },
+          "response": [
+            {
+              "name": "200 — تفاصيل العرض",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/offers/{{offer_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "offers",
+                    "{{offer_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"service_request_id\": 1,\n        \"status\": \"pending\",\n        \"status_label\": \"بانتظار قرار العميل\",\n        \"amount\": \"320000.00\",\n        \"currency\": \"SYP\",\n        \"execution_days\": 1,\n        \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n        \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n        \"cycle\": 1,\n        \"attachments\": [\n            {\n                \"id\": 4,\n                \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"service_request\": {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"status\": \"offers_received\",\n            \"status_label\": \"وصلت عروض\",\n            \"cycle\": 1,\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n        },\n        \"fee_points\": 2,\n        \"withdrawn_at\": null,\n        \"created_at\": \"2026-12-31T23:53:34+00:00\",\n        \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Offer — تعديل العرض",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/offers/{{offer_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "offers",
+                "{{offer_id}}"
+              ]
+            },
+            "description": "تعديل عرض بحالة `pending` ما دام الطلب يستقبل العروض. أرسل الحقول المراد تعديلها فقط. لا تُخصم رسوم إضافية.\n\n### Body (JSON)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `amount` | number | لا | السعر الجديد |\n| `execution_days` | integer | لا | من 0 إلى 365 |\n| `description` | string | لا | من 10 إلى 3000 حرف |\n| `terms` | string | لا | حتى 2000 حرف، أو `null` للحذف |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 409 | `offer_not_editable` | العرض ليس `pending` أو من دورة سابقة، ويوجد `offer_status` |\n| 409 | `request_not_accepting_offers` | انتهت مدة استقبال العروض |",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"amount\": 320000,\n    \"execution_days\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 — تم تعديل العرض",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/offers/{{offer_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "offers",
+                    "{{offer_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"amount\": 320000,\n    \"execution_days\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم تعديل العرض بنجاح\",\n    \"data\": {\n        \"id\": 1,\n        \"service_request_id\": 1,\n        \"status\": \"pending\",\n        \"status_label\": \"بانتظار قرار العميل\",\n        \"amount\": \"320000.00\",\n        \"currency\": \"SYP\",\n        \"execution_days\": 1,\n        \"description\": \"تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.\",\n        \"terms\": \"قطع التبديل إن وجدت على حساب العميل بعد موافقته.\",\n        \"cycle\": 1,\n        \"attachments\": [\n            {\n                \"id\": 4,\n                \"url\": \"http://localhost:8000/storage/offers/1/ZrKA1dB3kDRY1ebj6PNoal6MoC0kPGzJ1v6MQwIp.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 8291\n            }\n        ],\n        \"service_request\": {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"status\": \"offers_received\",\n            \"status_label\": \"وصلت عروض\",\n            \"cycle\": 1,\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n        },\n        \"fee_points\": 2,\n        \"withdrawn_at\": null,\n        \"created_at\": \"2026-12-31T23:53:34+00:00\",\n        \"updated_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Withdraw Offer — سحب العرض",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/offers/{{offer_id}}/withdraw",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "offers",
+                "{{offer_id}}",
+                "withdraw"
+              ]
+            },
+            "description": "سحب عرض بحالة `pending` قبل انتهاء المدة. لا تُسترد رسوم التقديم، ولا يمكن التراجع عن السحب، لكن لا يمكن تقديم عرض جديد على نفس الطلب في نفس الدورة."
+          },
+          "response": [
+            {
+              "name": "200 — تم سحب العرض",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/offers/{{offer_id}}/withdraw",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "offers",
+                    "{{offer_id}}",
+                    "withdraw"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم سحب العرض\",\n    \"data\": {\n        \"id\": 2,\n        \"service_request_id\": 1,\n        \"status\": \"withdrawn\",\n        \"status_label\": \"مسحوب\",\n        \"amount\": \"290000.00\",\n        \"currency\": \"SYP\",\n        \"execution_days\": 3,\n        \"description\": \"تنظيف وتعبئة غاز للمكيفين مع فحص اللوحة الإلكترونية.\",\n        \"terms\": null,\n        \"cycle\": 1,\n        \"attachments\": [],\n        \"service_request\": {\n            \"id\": 1,\n            \"reference_no\": \"REQ-000001\",\n            \"title\": \"صيانة مكيفين سبليت\",\n            \"status\": \"offers_received\",\n            \"status_label\": \"وصلت عروض\",\n            \"cycle\": 1,\n            \"category\": {\n                \"id\": 4,\n                \"name\": \"تكييف وتبريد\"\n            },\n            \"city\": {\n                \"id\": 1,\n                \"name\": \"دمشق\"\n            },\n            \"offers_deadline_at\": \"2027-01-02T23:53:32+00:00\"\n        },\n        \"fee_points\": 2,\n        \"withdrawn_at\": \"2026-12-31T23:53:35+00:00\",\n        \"created_at\": \"2026-12-31T23:53:35+00:00\",\n        \"updated_at\": \"2026-12-31T23:53:35+00:00\"\n    }\n}"
+            },
+            {
+              "name": "409 — لا يمكن سحب العرض",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/offers/{{offer_id}}/withdraw",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "offers",
+                    "{{offer_id}}",
+                    "withdraw"
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"لا يمكن تعديل هذا العرض أو سحبه في حالته الحالية\",\n    \"errors\": {\n        \"code\": \"offer_not_editable\",\n        \"offer_status\": \"withdrawn\"\n    }\n}"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{merchant_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "7. Merchant — Wallet & Top-ups",
+      "description": "رصيد النقاط وسجل الحركات وشحن الرصيد عبر شام كاش. تحتاج `{{merchant_token}}`.",
+      "item": [
+        {
+          "name": "Wallet Balance — الرصيد",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/wallet",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "wallet"
+              ]
+            },
+            "description": "رصيد النقاط الحالي وعدد طلبات الشحن قيد المراجعة.\n\nالنقاط تُستخدم لدفع رسوم تقديم العروض ورسوم الاختيار. تُحدد الرسوم لكل تصنيف من لوحة الإدارة، ويظهر مبلغها في تفاصيل الطلب ضمن `offer_fee_points`."
+          },
+          "response": [
+            {
+              "name": "200 — الرصيد",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/wallet",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "wallet"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب الرصيد بنجاح\",\n    \"data\": {\n        \"balance\": 50,\n        \"pending_top_ups_count\": 0\n    }\n}"
+            },
+            {
+              "name": "200 — محفظة جديدة",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/wallet",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "wallet"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب الرصيد بنجاح\",\n    \"data\": {\n        \"balance\": 0,\n        \"pending_top_ups_count\": 0\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Wallet Transactions — سجل الحركات",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/wallet/transactions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "wallet",
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "direction",
+                  "value": "debit",
+                  "description": "credit | debit",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "offer_fee",
+                  "description": "نوع الحركة",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-01",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "سجل حركات النقاط، الأحدث أولاً. كل حركة تحمل الرصيد قبلها وبعدها.\n\n| Query | الوصف |\n|---|---|\n| `type` | نوع الحركة (انظر الجدول) |\n| `direction` | `credit` (إضافة) أو `debit` (خصم) |\n| `from` / `to` | فترة زمنية `YYYY-MM-DD` |\n| `page` / `per_page` | `per_page` من 1 إلى 100، والافتراضي 20 |\n\n`points` قيمة موجبة دائماً، و`amount` بإشارة (سالب للخصم). `source` يشير إلى العنصر المرتبط، مثل `offer` أو `top_up_request`.\n\n### أنواع الحركات\n| type | type_label | direction | متى |\n|---|---|---|---|\n| `top_up` | شحن رصيد | credit | بعد قبول الإدارة طلب الشحن |\n| `offer_fee` | رسوم تقديم عرض | debit | عند تقديم عرض، ولا تُسترد عند السحب |\n| `selection_fee` | رسوم اختيار عرض | debit | عند اختيار العميل عرض التاجر (M3) |\n| `selection_fee_refund` | استرداد رسوم اختيار | credit | عند قبول إلغاء الاختيار (M3) |\n| `admin_credit` | إضافة يدوية من الإدارة | credit |  |\n| `admin_debit` | خصم يدوي من الإدارة | debit |  |\n"
+          },
+          "response": [
+            {
+              "name": "200 — سجل الحركات",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/wallet/transactions",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "wallet",
+                    "transactions"
+                  ],
+                  "query": [
+                    {
+                      "key": "direction",
+                      "value": "debit",
+                      "description": "credit | debit",
+                      "disabled": true
+                    },
+                    {
+                      "key": "type",
+                      "value": "offer_fee",
+                      "description": "نوع الحركة",
+                      "disabled": true
+                    },
+                    {
+                      "key": "from",
+                      "value": "2026-12-01",
+                      "description": "YYYY-MM-DD",
+                      "disabled": true
+                    },
+                    {
+                      "key": "to",
+                      "value": "2026-12-31",
+                      "description": "YYYY-MM-DD",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 2,\n            \"type\": \"offer_fee\",\n            \"type_label\": \"رسوم تقديم عرض\",\n            \"direction\": \"debit\",\n            \"points\": 2,\n            \"amount\": -2,\n            \"balance_before\": 50,\n            \"balance_after\": 48,\n            \"source\": {\n                \"type\": \"offer\",\n                \"id\": 1\n            },\n            \"description\": \"رسوم تقديم عرض على الطلب REQ-000001\",\n            \"created_at\": \"2026-12-31T23:53:34+00:00\"\n        },\n        {\n            \"id\": 1,\n            \"type\": \"top_up\",\n            \"type_label\": \"شحن رصيد\",\n            \"direction\": \"credit\",\n            \"points\": 50,\n            \"amount\": 50,\n            \"balance_before\": 0,\n            \"balance_after\": 50,\n            \"source\": {\n                \"type\": \"top_up_request\",\n                \"id\": 1\n            },\n            \"description\": \"شحن رصيد TOP-000001\",\n            \"created_at\": \"2026-12-31T23:53:34+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 20,\n        \"total\": 2,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Request Top-up — طلب شحن رصيد",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.id) { pm.collectionVariables.set('top_up_id', json.data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/top-ups",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "top-ups"
+              ]
+            },
+            "description": "طلب شحن رصيد بعد التحويل عبر **شام كاش**. رقم الحساب وتعليمات التحويل في `GET /settings` ضمن `top_up.shamcash_account` و`top_up.instructions`.\n\nتراجع الإدارة الطلب وإثبات الدفع، ثم تحدد عدد النقاط المضافة يدوياً (`points_credited`). يمكن أن يكون للتاجر 3 طلبات قيد المراجعة كحد أقصى.\n\n### Body (multipart/form-data)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `amount_paid` | number | نعم | المبلغ المحوّل بالليرة السورية الجديدة |\n| `payment_reference` | string | لا | رقم العملية في شام كاش، حتى 100 حرف |\n| `notes` | string | لا | حتى 1000 حرف |\n| `payment_proof` | file | نعم | صورة الإيصال أو PDF، حتى 5MB. يُحفظ بشكل خاص ولا تراه إلا الإدارة |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 409 | `too_many_pending_top_ups` | يوجد 3 طلبات قيد المراجعة |\n| 422 | — | أخطاء في الحقول |",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "amount_paid",
+                  "description": "المبلغ المحوّل (ل.س)",
+                  "type": "text",
+                  "value": "100000"
+                },
+                {
+                  "key": "payment_reference",
+                  "description": "رقم العملية (اختياري)",
+                  "type": "text",
+                  "value": "SC-77881234"
+                },
+                {
+                  "key": "notes",
+                  "description": "ملاحظات (اختياري)",
+                  "type": "text",
+                  "value": "تم التحويل من حساب شام كاش باسم خالد يوسف"
+                },
+                {
+                  "key": "payment_proof",
+                  "description": "إثبات الدفع",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "201 — تم إرسال الطلب",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/top-ups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "top-ups"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount_paid",
+                      "description": "المبلغ المحوّل (ل.س)",
+                      "type": "text",
+                      "value": "100000"
+                    },
+                    {
+                      "key": "payment_reference",
+                      "description": "رقم العملية (اختياري)",
+                      "type": "text",
+                      "value": "SC-77881234"
+                    },
+                    {
+                      "key": "notes",
+                      "description": "ملاحظات (اختياري)",
+                      "type": "text",
+                      "value": "تم التحويل من حساب شام كاش باسم خالد يوسف"
+                    },
+                    {
+                      "key": "payment_proof",
+                      "description": "إثبات الدفع",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال طلب الشحن، وسيتم مراجعته من الإدارة\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"TOP-000001\",\n        \"amount_paid\": \"100000.00\",\n        \"currency\": \"SYP\",\n        \"payment_reference\": \"SC-77881234\",\n        \"notes\": \"تم التحويل من حساب شام كاش باسم خالد يوسف\",\n        \"status\": \"pending_review\",\n        \"status_label\": \"قيد المراجعة\",\n        \"points_credited\": null,\n        \"rejection_reason\": null,\n        \"reviewed_at\": null,\n        \"payment_proof\": [\n            {\n                \"id\": 3,\n                \"collection\": \"payment_proof\",\n                \"original_name\": \"shamcash-receipt.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 9355\n            }\n        ],\n        \"created_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            },
+            {
+              "name": "422 — أخطاء في الحقول",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/top-ups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "top-ups"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "amount_paid",
+                      "description": "المبلغ المحوّل (ل.س)",
+                      "type": "text",
+                      "value": "100000"
+                    },
+                    {
+                      "key": "payment_reference",
+                      "description": "رقم العملية (اختياري)",
+                      "type": "text",
+                      "value": "SC-77881234"
+                    },
+                    {
+                      "key": "notes",
+                      "description": "ملاحظات (اختياري)",
+                      "type": "text",
+                      "value": "تم التحويل من حساب شام كاش باسم خالد يوسف"
+                    },
+                    {
+                      "key": "payment_proof",
+                      "description": "إثبات الدفع",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"حقل المبلغ المدفوع يجب أن يحتوي على 1 رموز على الأقل.\",\n    \"errors\": {\n        \"amount_paid\": [\n            \"حقل المبلغ المدفوع يجب أن يحتوي على 1 رموز على الأقل.\"\n        ],\n        \"payment_proof\": [\n            \"حقل إثبات الدفع مطلوب.\"\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "My Top-ups — طلبات الشحن",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/top-ups",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "top-ups"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending_review",
+                  "description": "فلترة بالحالة",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "طلبات الشحن الخاصة بالتاجر، الأحدث أولاً.\n\n| Query | الوصف |\n|---|---|\n| `status` | فلترة بالحالة |\n| `page` / `per_page` | `per_page` من 1 إلى 100 |\n\n### حالات طلب الشحن\n| status | status_label | ملاحظات |\n|---|---|---|\n| `pending_review` | قيد المراجعة |  |\n| `approved` | مقبول | `points_credited` = النقاط التي أضافتها الإدارة |\n| `rejected` | مرفوض | `rejection_reason` = سبب الرفض |\n"
+          },
+          "response": [
+            {
+              "name": "200 — طلبات الشحن",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/top-ups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "top-ups"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "pending_review",
+                      "description": "فلترة بالحالة",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم جلب البيانات بنجاح\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"reference_no\": \"TOP-000001\",\n            \"amount_paid\": \"100000.00\",\n            \"currency\": \"SYP\",\n            \"payment_reference\": \"SC-77881234\",\n            \"notes\": \"تم التحويل من حساب شام كاش باسم خالد يوسف\",\n            \"status\": \"pending_review\",\n            \"status_label\": \"قيد المراجعة\",\n            \"points_credited\": null,\n            \"rejection_reason\": null,\n            \"reviewed_at\": null,\n            \"payment_proof\": [\n                {\n                    \"id\": 3,\n                    \"collection\": \"payment_proof\",\n                    \"original_name\": \"shamcash-receipt.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 9355\n                }\n            ],\n            \"created_at\": \"2026-12-31T23:53:34+00:00\"\n        }\n    ],\n    \"meta\": {\n        \"current_page\": 1,\n        \"per_page\": 15,\n        \"total\": 1,\n        \"last_page\": 1\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Top-up Details — تفاصيل طلب الشحن",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/top-ups/{{top_up_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "top-ups",
+                "{{top_up_id}}"
+              ]
+            },
+            "description": "تفاصيل طلب شحن: الحالة، والنقاط المضافة عند القبول، أو سبب الرفض."
+          },
+          "response": [
+            {
+              "name": "200 — طلب مقبول",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/top-ups/{{top_up_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "top-ups",
+                    "{{top_up_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"id\": 1,\n        \"reference_no\": \"TOP-000001\",\n        \"amount_paid\": \"100000.00\",\n        \"currency\": \"SYP\",\n        \"payment_reference\": \"SC-77881234\",\n        \"notes\": \"تم التحويل من حساب شام كاش باسم خالد يوسف\",\n        \"status\": \"approved\",\n        \"status_label\": \"مقبول\",\n        \"points_credited\": 50,\n        \"rejection_reason\": null,\n        \"reviewed_at\": \"2026-12-31T23:53:34+00:00\",\n        \"payment_proof\": [\n            {\n                \"id\": 3,\n                \"collection\": \"payment_proof\",\n                \"original_name\": \"shamcash-receipt.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 9355\n            }\n        ],\n        \"created_at\": \"2026-12-31T23:53:34+00:00\"\n    }\n}"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{merchant_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "8. Merchant — Verification",
+      "description": "توثيق النشاط التجاري بالسجل التجاري والهوية. تحتاج `{{merchant_token}}`.",
+      "item": [
+        {
+          "name": "Verification Status — حالة التوثيق",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/verification",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "verification"
+              ]
+            },
+            "description": "حالة توثيق التاجر وآخر طلب توثيق.\n\n- `can_submit = true` تعني أن التاجر يستطيع إرسال طلب توثيق: له ملف تجاري، وحالته `not_verified` أو `rejected` أو `additional_info_required`.\n- `latest_request.review_notes` يحمل سبب الرفض أو المعلومات المطلوبة.\n\n> التوثيق اختياري، ولا يمنع تقديم العروض. التاجر الموثق تظهر له شارة في كرت النشاط التجاري.\n\n### حالات طلب التوثيق\n| status | status_label | ملاحظات |\n|---|---|---|\n| `pending_review` | قيد المراجعة |  |\n| `approved` | مقبول | يصبح التاجر موثقاً |\n| `rejected` | مرفوض | `review_notes` = السبب، ويمكن الإرسال من جديد |\n| `additional_info_required` | مطلوب استكمال معلومات | `review_notes` = المطلوب، ويمكن الإرسال من جديد |\n"
+          },
+          "response": [
+            {
+              "name": "200 — بعد إرسال الطلب",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/verification",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "verification"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"verification_status\": \"pending_review\",\n        \"verification_status_label\": \"قيد المراجعة\",\n        \"verified_at\": null,\n        \"can_submit\": false,\n        \"latest_request\": {\n            \"id\": 1,\n            \"status\": \"pending_review\",\n            \"status_label\": \"قيد المراجعة\",\n            \"review_notes\": null,\n            \"reviewed_at\": null,\n            \"documents\": [\n                {\n                    \"id\": 5,\n                    \"collection\": \"commercial_register\",\n                    \"original_name\": \"commercial-register.pdf\",\n                    \"mime_type\": \"application/pdf\",\n                    \"size\": 307200\n                },\n                {\n                    \"id\": 6,\n                    \"collection\": \"identity\",\n                    \"original_name\": \"id-front.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 695\n                },\n                {\n                    \"id\": 7,\n                    \"collection\": \"identity\",\n                    \"original_name\": \"id-back.jpg\",\n                    \"mime_type\": \"image/jpeg\",\n                    \"size\": 695\n                }\n            ],\n            \"submitted_at\": \"2026-12-31T23:53:35+00:00\"\n        }\n    }\n}"
+            },
+            {
+              "name": "200 — قبل التوثيق",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/verification",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "verification"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"نجاح العملية\",\n    \"data\": {\n        \"verification_status\": \"not_verified\",\n        \"verification_status_label\": \"غير موثق\",\n        \"verified_at\": null,\n        \"can_submit\": true,\n        \"latest_request\": null\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Submit Verification — إرسال وثائق التوثيق",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response follows the API envelope', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('status');",
+                  "    pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/verification",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "verification"
+              ]
+            },
+            "description": "إرسال وثائق التوثيق. تُحفظ الوثائق بشكل خاص، ولا يطلع عليها إلا الإدارة. تصبح حالة التاجر `pending_review`.\n\n### Body (multipart/form-data)\n| الحقل | النوع | إلزامي | القواعد / الوصف |\n|---|---|---|---|\n| `commercial_register` | file | نعم | السجل التجاري: jpg أو png أو webp أو pdf، حتى 5MB |\n| `identity_documents[]` | file[] | نعم | صورة الهوية: وجه واحد أو وجهان (1 إلى 2 ملف) |\n\n### الأخطاء\n| HTTP | `errors.code` | الحالة |\n|---|---|---|\n| 409 | `verification_pending` | يوجد طلب قيد المراجعة |\n| 409 | `already_verified` | التاجر موثق مسبقاً |\n| 409 | `profile_not_completed` | يجب استكمال الملف التجاري أولاً |",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "commercial_register",
+                  "description": "السجل التجاري",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "identity_documents[]",
+                  "description": "الهوية — الوجه الأمامي",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "identity_documents[]",
+                  "description": "الهوية — الوجه الخلفي (اختياري)",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "201 — تم إرسال الطلب",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/verification",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "verification"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "commercial_register",
+                      "description": "السجل التجاري",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "identity_documents[]",
+                      "description": "الهوية — الوجه الأمامي",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "identity_documents[]",
+                      "description": "الهوية — الوجه الخلفي (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"success\",\n    \"message\": \"تم إرسال طلب التوثيق، وسيتم مراجعته من الإدارة\",\n    \"data\": {\n        \"id\": 1,\n        \"status\": \"pending_review\",\n        \"status_label\": \"قيد المراجعة\",\n        \"review_notes\": null,\n        \"reviewed_at\": null,\n        \"documents\": [\n            {\n                \"id\": 5,\n                \"collection\": \"commercial_register\",\n                \"original_name\": \"commercial-register.pdf\",\n                \"mime_type\": \"application/pdf\",\n                \"size\": 307200\n            },\n            {\n                \"id\": 6,\n                \"collection\": \"identity\",\n                \"original_name\": \"id-front.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 695\n            },\n            {\n                \"id\": 7,\n                \"collection\": \"identity\",\n                \"original_name\": \"id-back.jpg\",\n                \"mime_type\": \"image/jpeg\",\n                \"size\": 695\n            }\n        ],\n        \"submitted_at\": \"2026-12-31T23:53:35+00:00\"\n    }\n}"
+            },
+            {
+              "name": "409 — يوجد طلب قيد المراجعة",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/merchant/verification",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "merchant",
+                    "verification"
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "commercial_register",
+                      "description": "السجل التجاري",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "identity_documents[]",
+                      "description": "الهوية — الوجه الأمامي",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "identity_documents[]",
+                      "description": "الهوية — الوجه الخلفي (اختياري)",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"status\": \"error\",\n    \"message\": \"لديك طلب توثيق قيد المراجعة\",\n    \"errors\": {\n        \"code\": \"verification_pending\"\n    }\n}"
             }
           ]
         }
@@ -3577,6 +5503,18 @@
       "value": "1",
       "type": "string",
       "description": "يُحفظ تلقائياً بعد إنشاء طلب"
+    },
+    {
+      "key": "offer_id",
+      "value": "1",
+      "type": "string",
+      "description": "يُحفظ تلقائياً بعد تقديم عرض"
+    },
+    {
+      "key": "top_up_id",
+      "value": "1",
+      "type": "string",
+      "description": "يُحفظ تلقائياً بعد طلب شحن"
     }
   ]
 }

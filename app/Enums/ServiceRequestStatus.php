@@ -57,7 +57,7 @@ enum ServiceRequestStatus: string
             self::Draft => [self::Published, self::ReceivingOffers, self::Cancelled],
             self::Published => [self::ReceivingOffers, self::OffersReceived, self::AwaitingSelection, self::Expired, self::Cancelled],
             self::ReceivingOffers => [self::OffersReceived, self::AwaitingSelection, self::Expired, self::Selected, self::Cancelled],
-            self::OffersReceived => [self::AwaitingSelection, self::Expired, self::Selected, self::Cancelled],
+            self::OffersReceived => [self::ReceivingOffers, self::AwaitingSelection, self::Expired, self::Selected, self::Cancelled],
             self::AwaitingSelection => [self::Selected, self::ReceivingOffers, self::Cancelled],
             self::Expired => [self::ReceivingOffers, self::Cancelled],
             self::Selected => [self::CancellationPending, self::Completed],

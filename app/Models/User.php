@@ -76,6 +76,32 @@ class User extends Authenticatable
         return $this->hasMany(DeviceToken::class);
     }
 
+    /**
+     * @return HasOne<MerchantWallet, $this>
+     */
+    public function wallet(): HasOne
+    {
+        return $this->hasOne(MerchantWallet::class);
+    }
+
+    /**
+     * Offers submitted by this merchant.
+     *
+     * @return HasMany<Offer, $this>
+     */
+    public function offers(): HasMany
+    {
+        return $this->hasMany(Offer::class, 'merchant_id');
+    }
+
+    /**
+     * @return HasMany<TopUpRequest, $this>
+     */
+    public function topUpRequests(): HasMany
+    {
+        return $this->hasMany(TopUpRequest::class, 'merchant_id');
+    }
+
     public function isCustomer(): bool
     {
         return $this->account_type === AccountType::Customer;

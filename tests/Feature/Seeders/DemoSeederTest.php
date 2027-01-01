@@ -4,14 +4,18 @@ use App\Enums\ServiceRequestStatus;
 use App\Enums\UserStatus;
 use App\Enums\VerificationStatus;
 use App\Models\CategoryField;
+use App\Models\Offer;
 use App\Models\ServiceRequest;
+use App\Models\TopUpRequest;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     Storage::fake('public');
+    Storage::fake('local');
     $this->seed(AdminSeeder::class);
 });
 
@@ -47,13 +51,25 @@ it('shows the open demo requests of the merchant categories in the merchant feed
         ->assertJsonPath('meta.total', 2);
 });
 
+it('gives the merchants balances, one offer each and a pending top-up', function () {
+    $this->seed(DemoSeeder::class);
+    $merchants = User::merchants()->with('wallet')->get()->keyBy('phone');
+
+    expect($merchants[DemoSeeder::VERIFIED_MERCHANT_PHONE]->wallet->balance)->toBe(98)
+        ->and($merchants[DemoSeeder::MERCHANT_PHONE]->wallet->balance)->toBe(20)
+        ->and(Offer::count())->toBe(2)
+        ->and(ServiceRequest::where('status', ServiceRequestStatus::OffersReceived)->count())->toBe(2)
+        ->and(TopUpRequest::where('status', 'pending_review')->count())->toBe(1);
+});
+
 it('can run again without duplicating anything', function () {
     $this->seed(DemoSeeder::class);
-    $counts = [User::count(), ServiceRequest::count(), CategoryField::count()];
+    $counts = fn () => [User::count(), ServiceRequest::count(), CategoryField::count(), Offer::count(), TopUpRequest::count(), WalletTransaction::count()];
+    $before = $counts();
 
     $this->seed(DemoSeeder::class);
 
-    expect([User::count(), ServiceRequest::count(), CategoryField::count()])->toBe($counts);
+    expect($counts())->toBe($before);
 });
 
 it('refuses to seed a production server that is not a testing server', function () {
@@ -63,4 +79,14 @@ it('refuses to seed a production server that is not a testing server', function 
     app(DemoSeeder::class)->run();
 
     expect(User::count())->toBe(0)->and(ServiceRequest::count())->toBe(0);
+});
+
+it('skips demo offers on requests that closed since the first run', function () {
+    $this->seed(DemoSeeder::class);
+    Offer::query()->delete();
+    $this->travel(8)->days();
+
+    $this->seed(DemoSeeder::class);
+
+    expect(Offer::count())->toBe(0);
 });

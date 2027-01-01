@@ -3,6 +3,7 @@
 namespace App\Services\ServiceRequests;
 
 use App\Enums\CategoryFieldType;
+use App\Enums\OfferStatus;
 use App\Enums\ServiceRequestStatus;
 use App\Exceptions\InvalidStatusTransitionException;
 use App\Models\Admin;
@@ -153,6 +154,11 @@ class ServiceRequestService
                 throw new InvalidStatusTransitionException($from, ServiceRequestStatus::ReceivingOffers);
             }
 
+            $serviceRequest->offers()
+                ->where('cycle', $serviceRequest->cycle)
+                ->whereIn('status', [OfferStatus::Pending, OfferStatus::NotSelected])
+                ->update(['status' => OfferStatus::Expired, 'updated_at' => now()]);
+
             $serviceRequest->forceFill([
                 'cycle' => $serviceRequest->cycle + 1,
                 'offers_count' => 0,
@@ -187,6 +193,10 @@ class ServiceRequestService
             $previousStatus = $serviceRequest->status;
 
             $this->transition($serviceRequest, ServiceRequestStatus::Cancelled, $admin, $reason);
+
+            $serviceRequest->offers()
+                ->where('status', OfferStatus::Pending)
+                ->update(['status' => OfferStatus::Expired, 'updated_at' => now()]);
 
             $serviceRequest->forceFill([
                 'cancelled_at' => now(),

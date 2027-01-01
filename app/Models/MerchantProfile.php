@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
@@ -92,6 +94,22 @@ class MerchantProfile extends Model
     public function attachments(): MorphMany
     {
         return $this->morphMany(Attachment::class, 'attachable');
+    }
+
+    /**
+     * @return HasMany<MerchantVerificationRequest, $this>
+     */
+    public function verificationRequests(): HasMany
+    {
+        return $this->hasMany(MerchantVerificationRequest::class);
+    }
+
+    /**
+     * @return HasOne<MerchantVerificationRequest, $this>
+     */
+    public function latestVerificationRequest(): HasOne
+    {
+        return $this->hasOne(MerchantVerificationRequest::class)->latestOfMany();
     }
 
     public function isVerified(): bool

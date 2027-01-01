@@ -6,9 +6,11 @@ use App\Enums\AccountType;
 use App\Enums\CategoryFieldType;
 use App\Enums\UserStatus;
 use App\Enums\VerificationStatus;
+use App\Enums\WalletTransactionType;
 use App\Models\Admin;
 use App\Models\Area;
 use App\Models\Category;
+use App\Models\CategoryFee;
 use App\Models\CategoryField;
 use App\Models\City;
 use App\Models\MerchantProfile;
@@ -16,7 +18,10 @@ use App\Models\OfferDurationOption;
 use App\Models\ServiceRequest;
 use App\Models\ServiceType;
 use App\Models\User;
+use App\Services\Offers\OfferService;
 use App\Services\ServiceRequests\ServiceRequestService;
+use App\Services\TopUps\TopUpService;
+use App\Services\Wallet\WalletService;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -42,7 +47,12 @@ class DemoSeeder extends Seeder
 
     public const NEW_MERCHANT_PHONE = '+963990000013';
 
-    public function __construct(private readonly ServiceRequestService $serviceRequestService) {}
+    public function __construct(
+        private readonly ServiceRequestService $serviceRequestService,
+        private readonly WalletService $walletService,
+        private readonly OfferService $offerService,
+        private readonly TopUpService $topUpService,
+    ) {}
 
     public function run(): void
     {
@@ -56,15 +66,16 @@ class DemoSeeder extends Seeder
 
         $this->seedCategoryFields();
         $customers = $this->seedCustomers();
-        $this->seedMerchants();
+        $merchants = $this->seedMerchants();
         $this->seedServiceRequests($customers['sara'], $customers['mohammad']);
+        $this->seedWalletsAndOffers($merchants['khaled'], $merchants['omar']);
 
         $this->command?->table(['account_type', 'phone', 'الحالة'], [
-            ['customer', self::CUSTOMER_PHONE, 'سارة: لديها طلبات مفتوحة ومنتهية وملغاة'],
-            ['customer', self::SECOND_CUSTOMER_PHONE, 'محمد: لديه طلبات مفتوحة'],
+            ['customer', self::CUSTOMER_PHONE, 'سارة: لديها طلبات مفتوحة ومنتهية وملغاة، وعرض على طلب المكيفات'],
+            ['customer', self::SECOND_CUSTOMER_PHONE, 'محمد: لديه طلبات مفتوحة، وعرض على طلب نقل الأثاث'],
             ['customer', self::SUSPENDED_CUSTOMER_PHONE, 'حساب معطل (لاختبار 403)'],
-            ['merchant', self::VERIFIED_MERCHANT_PHONE, 'تاجر موثق بملف مكتمل (تكييف، كهرباء)'],
-            ['merchant', self::MERCHANT_PHONE, 'تاجر غير موثق بملف مكتمل (نقل أثاث)'],
+            ['merchant', self::VERIFIED_MERCHANT_PHONE, 'تاجر موثق (تكييف، كهرباء)، رصيده 100 نقطة قبل رسوم عرضه'],
+            ['merchant', self::MERCHANT_PHONE, 'تاجر غير موثق (نقل أثاث)، رصيده 20 نقطة وطلب شحن قيد المراجعة'],
             ['merchant', self::NEW_MERCHANT_PHONE, 'تاجر جديد بدون ملف تجاري'],
         ]);
     }
@@ -143,13 +154,17 @@ class DemoSeeder extends Seeder
         ];
     }
 
-    private function seedMerchants(): void
+    /**
+     * @return array{khaled: User, omar: User}
+     */
+    private function seedMerchants(): array
     {
         $damascus = $this->city('دمشق');
         $rifDimashq = $this->city('ريف دمشق');
 
+        $khaled = $this->account(AccountType::Merchant, self::VERIFIED_MERCHANT_PHONE, 'خالد يوسف');
         $this->merchantProfile(
-            $this->account(AccountType::Merchant, self::VERIFIED_MERCHANT_PHONE, 'خالد يوسف'),
+            $khaled,
             [
                 'business_name' => 'مؤسسة النسيم للتكييف',
                 'owner_name' => 'خالد يوسف',
@@ -165,8 +180,9 @@ class DemoSeeder extends Seeder
             VerificationStatus::Verified,
         );
 
+        $omar = $this->account(AccountType::Merchant, self::MERCHANT_PHONE, 'عمر حداد');
         $this->merchantProfile(
-            $this->account(AccountType::Merchant, self::MERCHANT_PHONE, 'عمر حداد'),
+            $omar,
             [
                 'business_name' => 'شركة الأمانة لنقل الأثاث',
                 'owner_name' => 'عمر حداد',
@@ -183,6 +199,54 @@ class DemoSeeder extends Seeder
         );
 
         $this->account(AccountType::Merchant, self::NEW_MERCHANT_PHONE, 'تاجر جديد');
+
+        return ['khaled' => $khaled, 'omar' => $omar];
+    }
+
+    /**
+     * Opening balances, a custom fee on air conditioning, one offer from each merchant and a pending top-up.
+     * Balances use idempotency keys and offers are skipped when they exist, so re-running changes nothing.
+     */
+    private function seedWalletsAndOffers(User $khaled, User $omar): void
+    {
+        CategoryFee::firstOrCreate(
+            ['category_id' => $this->subcategory('تكييف وتبريد')->id],
+            ['offer_fee_points' => 2, 'selection_fee_points' => 10, 'is_active' => true],
+        );
+
+        $this->walletService->credit($khaled, 100, WalletTransactionType::AdminCredit, description: 'رصيد افتتاحي تجريبي', idempotencyKey: "demo:opening_balance:{$khaled->id}");
+        $this->walletService->credit($omar, 20, WalletTransactionType::AdminCredit, description: 'رصيد افتتاحي تجريبي', idempotencyKey: "demo:opening_balance:{$omar->id}");
+
+        $this->offerOn($khaled, 'صيانة مكيفين سبليت لا يبردان', [
+            'amount' => 350000,
+            'execution_days' => 1,
+            'description' => 'تنظيف كامل للمكيفين مع فحص التسريب وتعبئة الغاز، وكفالة شهر على العمل.',
+            'terms' => 'قطع التبديل إن وجدت على حساب العميل بعد موافقته.',
+        ]);
+
+        $this->offerOn($omar, 'نقل أثاث منزل من جرمانا إلى حمص', [
+            'amount' => 2500000,
+            'execution_days' => 1,
+            'description' => 'نقل بسيارة مغلقة مع 4 عمال، يشمل الفك والتركيب والتغليف بالنايلون والكرتون.',
+        ]);
+
+        if (! $omar->topUpRequests()->exists() && $proof = $this->demoImages(1)[0] ?? null) {
+            $this->topUpService->submit($omar, ['amount_paid' => 100000, 'payment_reference' => 'SC-DEMO-0001', 'notes' => 'طلب شحن تجريبي'], $proof);
+        }
+    }
+
+    /**
+     * @param  array{amount: int, execution_days: int, description: string, terms?: string}  $data
+     */
+    private function offerOn(User $merchant, string $requestTitle, array $data): void
+    {
+        $serviceRequest = ServiceRequest::openForOffers()->where('title', $requestTitle)->first();
+
+        if (! $serviceRequest || $merchant->offers()->where('service_request_id', $serviceRequest->id)->exists()) {
+            return;
+        }
+
+        $this->offerService->submit($merchant, $serviceRequest, $data);
     }
 
     /**
